@@ -595,3 +595,69 @@ test('smooth-caret sidebar toggle horizontal translation: layout container obser
     }
   });
 });
+
+test('smooth-caret empty-input fixes: preserves 0px paddingLeft, snaps shifted empty Ask|anything <br> to LTR anchor (preserving RTL), and refreshes geometry on empty editor', () => {
+  // 1) Explicit paddingLeft: '0px' must NOT fall back to 8px via || d
+  withCaretEnv({ padLeft: '0px', padRight: '0px', clientWidth: 400 }, ({ ctl, host, ed, makeEl, clearSel }) => {
+    const emptyP = makeEl('p');
+    emptyP.appendChild(makeEl('br'));
+    ed.appendChild(emptyP);
+    clearSel();
+    ctl.sync(false, false);
+    const caret = host.querySelector('.ag-cs-smooth-caret');
+    assert.equal(caret.style.transform, 'translate3d(0px, 10px, 0)', '0px paddingLeft must not fall back to 8px');
+  });
+
+  // 2) Shifted <br> rect on empty LTR editor (<p><br></p>) snaps to <p>/editor LTR left anchor,
+  //    invalidateLayout() clears eC, and empty editor reads fresh geometry on host shift
+  withCaretEnv({ padLeft: '8px', padRight: '8px', clientWidth: 400 }, ({ ctl, host, ed, makeEl, setSel }) => {
+    let hLeft = 100, hostReads = 0, edReads = 0, dir = 'ltr', align = 'left';
+    const mkRect = () => ({ left: hLeft, top: 400, right: hLeft + 400, bottom: 440, width: 400, height: 40 });
+    host.getBoundingClientRect = () => { hostReads += 1; return mkRect(); };
+    ed.getBoundingClientRect = () => { edReads += 1; return mkRect(); };
+
+    const p = makeEl('p');
+    const br = makeEl('br');
+    p.getBoundingClientRect = () => ({ left: hLeft + 8, top: 410, right: hLeft + 392, bottom: 428, width: 384, height: 18 });
+    // Simulate placeholder-shifted <br> rect at Ask|anything (+26px past editor paddingLeft)
+    br.getBoundingClientRect = () => ({ left: hLeft + 34, top: 410, right: hLeft + 34, bottom: 428, width: 0, height: 18 });
+    p.appendChild(br);
+    ed.appendChild(p);
+
+    const prevGetCs = globalThis.getComputedStyle;
+    globalThis.getComputedStyle = (el) => ({
+      paddingLeft: el === ed ? '8px' : '0px',
+      paddingRight: el === ed ? '8px' : '0px',
+      paddingTop: '8px',
+      fontSize: '14px',
+      lineHeight: '22px',
+      direction: dir,
+      textAlign: align,
+    });
+
+    try {
+      setSel(p, 0, []);
+      ctl.sync(false, false);
+      const caret = host.querySelector('.ag-cs-smooth-caret');
+      assert.equal(caret.style.transform, 'translate3d(8px, 10px, 0)', 'Empty LTR editor must snap shifted <br> caret back to start of Ask placeholder');
+
+      // Moving host/editor horizontally on empty editor must re-read fresh rects without stale cache drift
+      const prevHostReads = hostReads, prevEdReads = edReads;
+      hLeft = 260;
+      ctl.invalidateLayout();
+      ctl.sync(false, false, false);
+      assert.ok(hostReads > prevHostReads && edReads > prevEdReads, 'Empty editor must refresh host & ed rects');
+      assert.equal(caret.style.transform, 'translate3d(8px, 10px, 0)', 'Empty editor must keep 8px local x after horizontal shift');
+
+      // RTL / right-aligned empty editor must NOT be snapped left to LTR start
+      dir = 'rtl';
+      align = 'right';
+      br.getBoundingClientRect = () => ({ left: hLeft + 380, top: 410, right: hLeft + 380, bottom: 428, width: 0, height: 18 });
+      ctl.invalidateLayout();
+      ctl.sync(false, false);
+      assert.equal(caret.style.transform, 'translate3d(380px, 10px, 0)', 'RTL empty editor caret must not snap to LTR left edge');
+    } finally {
+      globalThis.getComputedStyle = prevGetCs;
+    }
+  });
+});

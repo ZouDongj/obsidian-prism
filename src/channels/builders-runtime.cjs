@@ -233,7 +233,7 @@ function createRuntimeChannelBuilders({ rootDir, readConfig, bundleCache }) {
   }
 
   function readCompiledWorkbenchEnhancerAssets(opts = null) {
-    const rels = ['src/runtime/host-style-index.js', 'src/runtime/sidebar-motion.js', 'src/runtime/middle-autoscroll.js', 'host-workbench-enhancer.js'];
+    const rels = ['src/runtime/host-style-index.js', 'src/runtime/sidebar-motion.js', 'src/runtime/middle-autoscroll.js', 'src/runtime/sidebar-hover-peek.js', 'host-workbench-enhancer.js'];
     const paths = rels.map((rel) => path.join(rootDir, rel));
     if (paths.some((p) => !fs.existsSync(p))) {
       return { sig: '', minRuntime: '', codeHash: '' };
@@ -241,7 +241,7 @@ function createRuntimeChannelBuilders({ rootDir, readConfig, bundleCache }) {
     const clipRel = 'vendor/workbench/overlay-scrollbar-clip.js';
     const clipPath = path.join(rootDir, 'vendor', 'workbench', 'overlay-scrollbar-clip.js');
     const hasClip = fs.existsSync(clipPath);
-    const sig = `v2|${hasClip ? `${getFileSig(clipPath)}|` : ''}${paths.map(getFileSig).join('|')}`;
+    const sig = `v3|${hasClip ? `${getFileSig(clipPath)}|` : ''}${paths.map(getFileSig).join('|')}`;
     const cachePath = resolveBundleCachePathOption(opts);
     const curMem = bundleCache.getChannelMemCache('workbenchEnhancer');
     if (!cachePath && curMem && curMem.sig === sig && curMem.codeHash) {
@@ -260,7 +260,7 @@ function createRuntimeChannelBuilders({ rootDir, readConfig, bundleCache }) {
         const mangledEnh = serializeTokens(mangleSafeLocals(foldStaticCssConstTokens(tokenizeJs(`(()=>{${enhRaw}})()`))));
         const buildCombined = (bodyExpr) => `'use strict';${CHANNEL_MAIN_FRAME_HOST_GUARD}
 const _w=window,_g=globalThis,_a=()=>_w.__agPrism||_w.__agClaudeStyle,sc=()=>_w.__agPrismScrollbarClip||_g.__agPrismScrollbarClip,_s=()=>{try{const a=_a();typeof a?.syncHostEnhancer==='function'?a.syncHostEnhancer():a?.sync?.()}catch{}};
-const _c=()=>{try{_a()?.detachHostEnhancer?.()}catch{}try{const c=sc();c?.__activeGuard?.destroy?.();c?.c?.(document)}catch{}try{document.querySelectorAll?.('.ag-cs-code-fold-btn,.ag-cs-nav-outline-popover,.ag-cs-nav-outline-trigger,.ag-cs-sb-more-wrap,.ag-cs-mid-scroll-reticle')?.forEach?.(n=>n.remove())}catch{}for(const g of[_w,_g])try{delete g.__agPrismHostEnhancer;delete g.__agPrismScrollbarClip;delete g.__agPrismHostStyleIndex;delete g.__agPrismSidebarMotion;delete g.__agPrismMiddleAutoscroll;delete g.__agPrismMiddleScrollActive}catch{}};
+const _c=()=>{try{_a()?.detachHostEnhancer?.()}catch{}try{const c=sc();c?.__activeGuard?.destroy?.();c?.c?.(document)}catch{}try{document.querySelectorAll?.('.ag-cs-code-fold-btn,.ag-cs-nav-outline-popover,.ag-cs-nav-outline-trigger,.ag-cs-sb-more-wrap,.ag-cs-mid-scroll-reticle,[data-ag-cs-sb-expand-btn="1"]')?.forEach?.(n=>n.remove())}catch{}for(const g of[_w,_g])try{delete g.__agPrismHostEnhancer;delete g.__agPrismScrollbarClip;delete g.__agPrismHostStyleIndex;delete g.__agPrismSidebarMotion;delete g.__agPrismSidebarHoverPeek;delete g.__agPrismMiddleAutoscroll;delete g.__agPrismMiddleScrollActive}catch{}};
 const _d=()=>{try{const c=_a()?.getState?.()?.cfg;return !!(c&&typeof c==='object'&&!(${isEnhancerEnabled})(c))}catch{return !1}};
 const _m=()=>{if(needDomMarkerOnReady&&!hasDomMarker()&&(isPlainHttpLocalhost||!/\\bantigravity\\b/i.test(String(document.title||''))))return{ok:!1,status:'skipped-non-host'};if(_d()){_c();return{ok:!0,status:'off',skippedByLiveCfg:!0}}const ex=_w.__agPrismHostEnhancer||_g.__agPrismHostEnhancer;if(ex&&ex.__prismCodeHash===_h){try{_a()?.syncHostEnhancer?.()}catch{}return{ok:!0,reused:!0,codeHash:_h}}_c();_cl&&_cl();${bodyExpr};const mod=_g.__agPrismHostEnhancer||_w.__agPrismHostEnhancer;if(mod&&typeof mod==='object'){sc()?.w?.(mod);mod.__prismCodeHash=_h;for(const g of[_w,_g])try{g.__agPrismHostEnhancer=mod}catch{}}_s();return{ok:!0,status:'mounted',codeHash:_h}};
 if((needDomMarkerOnReady||!document.documentElement)&&typeof document.addEventListener==='function'){document.addEventListener('DOMContentLoaded',()=>{try{_m()}catch{}},{once:!0});return{ok:!0,status:'deferred',codeHash:_h}}return _m();`;
@@ -269,13 +269,16 @@ if((needDomMarkerOnReady||!document.documentElement)&&typeof document.addEventLi
         let minRuntime = '(_h,_cl)=>{__BODY__}'.replace('__BODY__', () => minifyJs(buildCombined(baseEnh)));
         try {
           const tokens = desugarInterpolatedTemplateTokens(foldStaticCssConstTokens(tokenizeJs(combined)));
-          const occurrences = scanModulePoolCandidates(tokens, false);
+          const occurrences = scanModulePoolCandidates(tokens, true);
           const selected = [];
-          for (const [strVal, list] of occurrences.entries()) {
+          for (const [strVal, rawList] of occurrences.entries()) {
+            const list = rawList.filter((x) => (x.kind === 'str' ? x.origBytes > 2 : x.origBytes > 4));
+            if (!list.length) continue;
             const valBytes = Buffer.byteLength(strVal, 'utf8');
             const totalOrig = list.reduce((s, x) => s + x.origBytes, 0);
+            const bodySave = list.reduce((s, x) => s + x.origBytes - (x.kind === 'str' ? 2 : 4), 0);
             const hasStrLit = list.some((x) => x.kind === 'str');
-            if ((list.length >= 2 && totalOrig > valBytes * 0.35 + 4 + list.length * 2) || (hasStrLit && valBytes >= 8)) {
+            if (bodySave > valBytes * 0.45 + 3 || (hasStrLit && valBytes >= 8 && bodySave > 0)) {
               selected.push({ strVal, list, totalOrig });
             }
           }
@@ -318,7 +321,7 @@ if((needDomMarkerOnReady||!document.documentElement)&&typeof document.addEventLi
 
   function buildWorkbenchEnhancerChannelExpression(config = null, opts = null) {
     const { resolvedCfg, resolvedOpts } = unwrapConfigAndOpts(config, opts, [
-      'workbenchEnhancer', 'sidebarRestyle', 'sidebar', 'sidebarNavFold', 'scrollBottomMotion', 'motionLevel',
+      'workbenchEnhancer', 'sidebarRestyle', 'sidebar', 'sidebarNavFold', 'sidebarHoverPeek', 'nativeChatExtras', 'scrollBottomMotion', 'motionLevel',
     ]);
     const cfg = resolvedCfg && typeof resolvedCfg === 'object' ? reconcileConfigAliases(resolvedCfg) : readConfig();
     if (!shouldEnableWorkbenchEnhancer(cfg)) return '';

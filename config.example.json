@@ -79,5 +79,8 @@
   "composerDrafts": "off",
   "inlineDiff": "on",
   "strictInputFocus": "on",
-  "batterySaver": "off"
+  "batterySaver": "off",
+  "nativeChatRender": "on",
+  "nativeChatExtras": "off",
+  "sidebarHoverPeek": "on"
 }

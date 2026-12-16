@@ -448,3 +448,103 @@ test('MetricsStore.refreshQuota backs off on GetUserStatus failures without hamm
   await store.refreshQuota(false);
   assert.equal(statusCalls, 2, 'After cooldown elapses, GetUserStatus must retry and recover');
 });
+
+test('#443 6h weekly reset boundary, v2.40.0 modelId/choice.value extraction, renderer ts(Date)/GM RPC & >50MB heavy trajectory circuit', async () => {
+  const { fallbackQuotaFromUserStatus } = await import('../vendor/pulse-dashboard/sidecars/panel/store.mjs');
+  const { isHeavyTrajectory, HEAVY_TRAJECTORY_DB_BYTES } = await import('../src/daemon/telemetry-scope.mjs');
+  const os = await import('node:os');
+
+  // 1) #443: 8h resetTime without window must classify as weekly (NOT overwrite real 4.5h 5h quota),
+  //    v2.40.0 cfg.modelId & modelOrAlias.choice.value must resolve families, and phantom remainingFraction=0 must skip.
+  const now = Date.parse('2026-12-15T00:00:00.000Z');
+  const groups = fallbackQuotaFromUserStatus({
+    userStatus: {
+      cascadeModelConfigData: {
+        clientModelConfigs: [
+          {
+            modelId: 'MODEL_CLAUDE_OPUS',
+            quotaInfo: { remainingFraction: 0.9, resetTime: new Date(now + 4.5 * 3600 * 1000).toISOString() },
+          },
+          {
+            modelOrAlias: { choice: { value: 'claude-sonnet-4-6' } },
+            quotaInfo: { remainingFraction: 0.25, resetTime: new Date(now + 8 * 3600 * 1000).toISOString() },
+          },
+          {
+            modelId: 'MODEL_NEON_HIGH',
+            quotaInfo: { remainingFraction: 0.72, resetTime: new Date(now + 3 * 3600 * 1000).toISOString() },
+          },
+          {
+            label: 'Phantom Zero Pool',
+            modelId: 'MODEL_NEON_MEDIUM',
+            quotaInfo: { remainingFraction: 0 },
+          },
+        ],
+      },
+    },
+  }, now);
+
+  const claude = groups.find((g) => g.id === 'claude');
+  assert.ok(claude, 'claude group must be resolved from modelId & choice.value');
+  assert.equal(claude.windows['5h']?.remaining, 0.9, 'Real 4.5h 5h quota must NOT be overwritten by 8h weekly reset');
+  assert.equal(claude.windows.weekly?.remaining, 0.25, '#443: >6h (8h) resetTime without explicit window must classify as weekly');
+
+  const gemini = groups.find((g) => g.id === 'gemini');
+  assert.ok(gemini, 'gemini group must be resolved from MODEL_NEON_HIGH');
+  assert.equal(gemini.windows['5h']?.remaining, 0.72, 'Phantom zero bucket without resetTime/remainingAmount must be skipped');
+
+  // 2) renderer-rpc-adapter ts(Date) & GetCascadeTrajectoryGeneratorMetadata allowlist + dispatch
+  const cid = '22222222-3333-4444-8555-666666666666';
+  const ls = {
+    getUserStatus: async () => ({}),
+    getCascadeTrajectory: async () => ({}),
+    getCascadeTrajectoryGeneratorMetadata: async (req) => {
+      assert.equal(req.cascadeId, cid);
+      assert.equal(req.generatorMetadataOffset, 0);
+      assert.equal(req.includeMessages, false);
+      return {
+        numTotalGeneratorMetadata: 1,
+        numTotalSteps: 4,
+        generatorMetadata: [{
+          stepIndices: [1],
+          chatModel: {
+            model: 100,
+            usage: { model: 100, inputTokens: '12', outputTokens: '8' },
+            chatStartMetadata: { createdAt: new Date('2026-12-15T00:00:00.000Z'), startStepIndex: 0 },
+          },
+        }],
+      };
+    },
+  };
+  const domRoot = {
+    __reactContainer$gm1: { child: { memoizedProps: { value: ls }, child: null, sibling: null }, sibling: null },
+  };
+  const sandbox = vm.createContext({
+    document: { getElementById: (id) => (id === 'root' ? domRoot : null), body: domRoot },
+    WeakRef: globalThis.WeakRef,
+    Promise,
+  });
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  const gmRes = await vm.runInContext(
+    buildRendererRpcExpression('GetCascadeTrajectoryGeneratorMetadata', { cascadeId: cid, generatorMetadataOffset: 0 }),
+    sandbox
+  );
+  assert.equal(gmRes?.ok, true);
+  assert.equal(gmRes?.data?.generatorMetadata?.[0]?.chatModel?.chatStartMetadata?.createdAt, '2026-12-15T00:00:00.000Z');
+
+  // 3) isHeavyTrajectory >50MB circuit-breaker handles both dbSize hint and >50MB .pb/.db files on disk
+  const tel = { _heavyTrajectoryIds: new Set() };
+  const tmpConv = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-heavy-'));
+  try {
+    assert.equal(isHeavyTrajectory(tel, cid, { conversationsDir: tmpConv }), false);
+    assert.equal(isHeavyTrajectory(tel, cid, { dbSize: HEAVY_TRAJECTORY_DB_BYTES + 1024, conversationsDir: tmpConv }), true);
+    const pbCid = '33333333-4444-4555-8666-777777777777';
+    const pbPath = path.join(tmpConv, `${pbCid}.pb`);
+    fs.writeFileSync(pbPath, '');
+    fs.truncateSync(pbPath, HEAVY_TRAJECTORY_DB_BYTES + 4096);
+    const tel2 = {};
+    assert.equal(isHeavyTrajectory(tel2, pbCid, { conversationsDir: tmpConv }), true, '>50MB .pb file must open heavy trajectory circuit');
+  } finally {
+    fs.rmSync(tmpConv, { recursive: true, force: true });
+  }
+});

@@ -172,7 +172,7 @@
 
     function teardown() {
       if (tm) { clearTimeout(tm); tm = null; }
-      cAF(); bPend = false; blinkAt = scanAt = lastPruneAt = 0; lastAe = null; pTyp = pRef = pScr = false; eL = []; rE += 1; rC = newWM();
+      cAF(); bPend = false; blinkAt = scanAt = lastPruneAt = 0; lastAe = null; pTyp = pRef = pScr = false; eL = []; rE += 1; eC = newWM(); rC = newWM();
       bindW(null, 0);
       for (const off of sO.values()) T(off);
       sO.clear();
@@ -189,21 +189,22 @@
 
     function bumpMetricsEpoch() { mE += 1; rE += 1; scanAt = 0; eC = newWM(); }
     function invalidateSelection() { sE += 1; }
-    function invalidateLayout() { rC = newWM(); rE += 1; sE += 1; }
+    function invalidateLayout() { eC = newWM(); rC = newWM(); rE += 1; sE += 1; }
 
     function getMetrics(ed, force) {
       let rec = mC.get(ed);
       if (rec && !force && rec[3] === mE) return rec;
       const cs = isFn(getComputedStyle) ? getComputedStyle(ed) : null;
-      const pf = (k, d) => parseFloat(cs?.[k]) || d;
-      const fs = pf('fontSize', 14), gh = M.max(16, M.min(24, M.round(fs * 1.28)));
-      const dh = M.max(16, M.min(28, pf('lineHeight', fs * 1.5)));
+      const pf = (k, d) => { const v = parseFloat(cs?.[k]); return isFinite(v) ? v : d; };
+      const pfPos = (k, d) => { const v = parseFloat(cs?.[k]); return v > 0 && isFinite(v) ? v : d; };
+      const fs = pfPos('fontSize', 14), gh = M.max(16, M.min(24, M.round(fs * 1.28)));
+      const dh = M.max(16, M.min(28, pfPos('lineHeight', fs * 1.5)));
       rec = [pf('paddingLeft', 8), gh, pf('paddingTop', 8) + M.max(0, M.round((dh - gh) / 2)), mE, pf('paddingRight', 0)];
       mC.set(ed, rec);
       return rec;
     }
 
-    function mBox(doc, ed, ref, hasSel, range, isCol, hR, hCW, hCL, eG) {
+    function mBox(doc, ed, ref, hasSel, range, isCol, hR, hCW, hCL, eG, empNow) {
       const edR = eG ? eG.r : rectOf(ed), [padL, gh, emptyTop, , padR] = getMetrics(ed, ref), NO_BOX = { collapsed: false };
       const edCW = eG ? eG.cw : (ed.clientWidth || 0), edCH = eG ? eG.ch : (ed.clientHeight || 0), edSH = eG ? eG.sh : (ed.scrollHeight || 0);
       const l0 = edR?.left ?? 0, rEd = edR ? l0 + (edCW || edR.width || edR.right - l0 || 0) : 0;
@@ -216,7 +217,29 @@
         return { collapsed: true, left, top, height };
       };
       const mkR = (r, l) => mkB(l ?? r.left, r.top, r.height);
-      const saveP = (r) => { if (r && r.height > 0 && r.height < 36 && edR.height > 0) eC.set(ed, [r.left - edR.left, r.top - edR.top, r.height, mE]); };
+      const saveP = (r) => {
+        if (eG?.hit || !r || !(r.height > 0 && r.height < 36) || !(edR?.height > 0)) return;
+        const dx = r.left - edR.left, dy = r.top - edR.top;
+        if (dx >= -1 && dx <= padL + 8 && dy >= -2 && dy <= edR.height) eC.set(ed, [dx, dy, r.height, mE]);
+      };
+      const isLtrStart = (el) => {
+        const cs = isFn(getComputedStyle) ? getComputedStyle(el) : null;
+        return !cs || (cs.direction !== 'rtl' && !/^(center|right|end)$/i.test(String(cs.textAlign || '')));
+      };
+      const snapEmpty = (box) => {
+        if (!empNow || !box?.collapsed || hasC(ed) || !(edR?.width > 0) || !isLtrStart(ed)) return box;
+        let anchorL = edR.left + padL;
+        const p0 = ed.firstElementChild || (isEl(ed.firstChild) ? ed.firstChild : null);
+        if (p0 && isBlockEl(p0)) {
+          if (!isLtrStart(p0)) return box;
+          const p0R = rectOf(p0);
+          if (p0R && p0R.width > 0 && p0R.left >= edR.left - 1 && p0R.left <= edR.right) {
+            const p0PL = parseFloat((isFn(getComputedStyle) ? getComputedStyle(p0) : null)?.paddingLeft);
+            anchorL = p0R.left + (isFinite(p0PL) ? p0PL : 0);
+          }
+        }
+        return M.abs(box.left - anchorL) > 2 ? mkB(anchorL, box.top, box.height) : box;
+      };
       const okR = (r, rt) => !!(r && r.height > 0 && ((rt ? r.right : r.left) > 0 || r.top > 0));
       const rRect = (rg) => { const rs = rectsOf(rg); return rs?.length ? rs[rs.length - 1] : rectOf(rg); };
       const elR = (el) => {
@@ -273,48 +296,51 @@
         return null;
       };
 
-      if (hasSel) {
-        if (!isCol) return NO_BOX;
-        if (range && ed.contains?.(range.startContainer)) {
-          const sc = range.startContainer, so = range.startOffset, scE = isEl(sc), scn = scE ? sc.childNodes : null;
-          const chip = (scE ? sc : sc?.parentElement || sc?.parentNode)?.closest?.('[contenteditable="false"],[data-lexical-decorator]');
-          const pvE = !chip && scn && so > 0 ? scn[so - 1] : null;
-          let box = chip && chip !== ed && ed.contains(chip) ? inR(chip, 1) : pvE ? inR(pvE) : null;
-          const r0 = rRect(range);
-          if (box && pvE && isBlockEl(pvE) && okR(r0) && r0.top >= box.top + box.height - 2) box = null;
-          if (box) return box;
-          if (okR(r0)) {
-            if (!so || (isTxt(sc) && isBlankTxt(sc)) || (scE && so > 0)) {
-              const pv = scE && so > 0 ? findP(scn[so - 1], 1) : findP(sc);
-              if (isEl(pv) && pR && M.abs(r0.top - pR.top) < M.max(gh, pR.height) && r0.left < pR.right - 2) return mkR(r0, pR.right + 1);
+      const measureRaw = () => {
+        if (hasSel) {
+          if (!isCol) return NO_BOX;
+          if (range && ed.contains?.(range.startContainer)) {
+            const sc = range.startContainer, so = range.startOffset, scE = isEl(sc), scn = scE ? sc.childNodes : null;
+            const chip = (scE ? sc : sc?.parentElement || sc?.parentNode)?.closest?.('[contenteditable="false"],[data-lexical-decorator]');
+            const pvE = !chip && scn && so > 0 ? scn[so - 1] : null;
+            let box = chip && chip !== ed && ed.contains(chip) ? inR(chip, 1) : pvE ? inR(pvE) : null;
+            const r0 = rRect(range);
+            if (box && pvE && isBlockEl(pvE) && okR(r0) && r0.top >= box.top + box.height - 2) box = null;
+            if (box) return box;
+            if (okR(r0)) {
+              if (!so || (isTxt(sc) && isBlankTxt(sc)) || (scE && so > 0)) {
+                const pv = scE && so > 0 ? findP(scn[so - 1], 1) : findP(sc);
+                if (isEl(pv) && pR && M.abs(r0.top - pR.top) < M.max(gh, pR.height) && r0.left < pR.right - 2) return mkR(r0, pR.right + 1);
+              }
+              return mkR(r0);
             }
-            return mkR(r0);
-          }
-          const brBox = (n, sgl) => {
-            const r = isBr(n) ? rectOf(n) : null;
-            if (!okR(r)) return null;
-            if ((!sgl || scn?.length <= 1) && qEmp(ed, sc)) saveP(r);
-            return mkR(r);
-          };
-          if ((box = brBox(sc) || (scE && brBox(scn?.[so], 1)))) return box;
-          const cp = scE && so > 0 ? scn?.[so - 1] : null, br = isBr(cp) ? rectOf(cp) : null;
-          if (okR(br)) {
-            const mg = cp.hasAttribute?.('data-lexical-managed-linebreak') || scn?.length === 1;
-            const sr = rectOf(sc), left = sr?.left > 0 ? sr.left : br.left, top = mg ? br.top : br.bottom;
-            if (mg && scn?.length <= 1 && qEmp(ed, sc)) saveP({ left, top, height: br.height });
-            return mkB(left, top, br.height);
-          }
-          if ((box = cp ? prevEnd(cp, 1) : (scE && !so) || (isTxt(sc) && isBlankTxt(sc)) ? prevEnd(sc) : null)) return box;
-          if (scE && sc !== ed && !so) {
-            const sr = rectOf(sc);
-            if (sr && (sr.left > 0 || sr.top > 0)) return mkB(sr.left, sr.top, M.min(gh, sr.height || gh));
+            const brBox = (n, sgl) => {
+              const r = isBr(n) ? rectOf(n) : null;
+              if (!okR(r)) return null;
+              if ((!sgl || scn?.length <= 1) && qEmp(ed, sc)) saveP(r);
+              return mkR(r);
+            };
+            if ((box = brBox(sc) || (scE && brBox(scn?.[so], 1)))) return box;
+            const cp = scE && so > 0 ? scn?.[so - 1] : null, br = isBr(cp) ? rectOf(cp) : null;
+            if (okR(br)) {
+              const mg = cp.hasAttribute?.('data-lexical-managed-linebreak') || scn?.length === 1;
+              const sr = rectOf(sc), left = sr?.left > 0 ? sr.left : br.left, top = mg ? br.top : br.bottom;
+              if (mg && scn?.length <= 1 && qEmp(ed, sc)) saveP({ left, top, height: br.height });
+              return mkB(left, top, br.height);
+            }
+            if ((box = cp ? prevEnd(cp, 1) : (scE && !so) || (isTxt(sc) && isBlankTxt(sc)) ? prevEnd(sc) : null)) return box;
+            if (scE && sc !== ed && !so) {
+              const sr = rectOf(sc);
+              if (sr && (sr.left > 0 || sr.top > 0)) return mkB(sr.left, sr.top, M.min(gh, sr.height || gh));
+            }
           }
         }
-      }
 
-      if (hasC(ed)) return NO_BOX;
-      const c = eC.get(ed);
-      return c && c[3] === mE ? mkB(edR.left + c[0], edR.top + c[1], c[2]) : mkB(edR.left + padL, edR.top + emptyTop, gh);
+        if (hasC(ed)) return NO_BOX;
+        const c = eC.get(ed);
+        return c && c[3] === mE ? mkB(edR.left + c[0], edR.top + c[1], c[2]) : mkB(edR.left + padL, edR.top + emptyTop, gh);
+      };
+      return snapEmpty(measureRaw());
     }
 
     function resEd(doc, ae, ref) {
@@ -364,16 +390,16 @@
         const fpL = cnLen(fp), gpL = cnLen(gp);
         const mkSig = () => [mE, sE, rE, rc, col ? 1 : 0, fo, cc, lLen, fpL, gpL, pSig].join(':');
         let sig = mkSig();
-        const pv = sC.get(ed);
-        const same = !ref && !!pv && (ed.hasAttribute?.(A_CARET) || pv[4]) && pv[0] === sig && pv[1] === fn && pv[2] === pn;
+        const pv = sC.get(ed), now = pNow();
+        const same = !ref && !!pv && (ed.hasAttribute?.(A_CARET) || pv[4]) && pv[0] === sig && pv[1] === fn && pv[2] === pn && !(pv[7] && now - pv[8] >= 250);
         if (same && !chkS) continue;
         const hsl = host.scrollLeft || 0, hst = host.scrollTop || 0, scK = `${ed.scrollLeft || 0},${ed.scrollTop || 0},${hsl},${hst}`;
         if (same) { if (pv[3] === scK) continue; scO = true; }
-        const cK = `${cc}:${fpL}:${gpL}`, now = pNow();
-        let hG = rc > 0 && !col ? null : readGeo(host, doc, ref, scK, cK, 0, now);
-        let eG = rc > 0 && !col ? null : readGeo(ed, doc, ref, scK, cK, 1, now);
+        const cK = `${cc}:${fpL}:${gpL}`, empNow = qEmp(ed, fn), geoRef = ref || empNow;
+        let hG = rc > 0 && !col ? null : readGeo(host, doc, geoRef, scK, cK, 0, now);
+        let eG = rc > 0 && !col ? null : readGeo(ed, doc, geoRef, scK, cK, 1, now);
         let hR = hG ? hG.r : null, hCL = hG ? hG.cl : 0;
-        let ms = mBox(doc, ed, ref, rc > 0, r0, col, hR, hG ? hG.cw : 0, hCL, eG);
+        let ms = mBox(doc, ed, ref, rc > 0, r0, col, hR, hG ? hG.cw : 0, hCL, eG, empNow);
         if (!ref && (hG?.hit || eG?.hit)) {
           const er = eG?.r, mc = ms?.collapsed;
           const oob = mc && er && (ms.left < er.left - 4 || ms.left > er.right + 4 || ms.top < er.top - 4 || ms.top > er.bottom + 6);
@@ -383,12 +409,12 @@
             hG = readGeo(host, doc, true, scK, cK, 0, now);
             eG = readGeo(ed, doc, true, scK, cK, 1, now);
             hR = hG ? hG.r : null; hCL = hG ? hG.cl : 0;
-            ms = mBox(doc, ed, ref, rc > 0, r0, col, hR, hG ? hG.cw : 0, hCL, eG);
+            ms = mBox(doc, ed, ref, rc > 0, r0, col, hR, hG ? hG.cw : 0, hCL, eG, empNow);
           }
         }
-        const eHR = ms?.collapsed ? hR : null;
-        sC.set(ed, [sig, fn, pn, scK, !(ms?.collapsed && eHR), ms?.collapsed ? ms.left : NaN, ms?.collapsed ? ms.top : NaN]);
-        list.push([ed, host, foc, ms, eHR, hCL, hG ? hG.ct : 0, hsl, hst, qEmp(ed, fn), scO]);
+        const eHR = ms?.collapsed ? hR : null, usedCachedGeo = !!(hG?.hit || eG?.hit);
+        sC.set(ed, [sig, fn, pn, scK, !(ms?.collapsed && eHR), ms?.collapsed ? ms.left : NaN, ms?.collapsed ? ms.top : NaN, usedCachedGeo, now]);
+        list.push([ed, host, foc, ms, eHR, hCL, hG ? hG.ct : 0, hsl, hst, empNow, scO]);
       }
       return list;
     }

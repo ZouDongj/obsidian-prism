@@ -11,6 +11,7 @@ import {
   sanitizeUsageRecord,
   hasRealUsageRecord,
   createScopedRendererClient,
+  isHeavyTrajectory,
 } from './telemetry-scope.mjs';
 import { getUsageDiskCacheScope, putUsageDiskCache } from './telemetry-cache.mjs';
 import {
@@ -23,6 +24,8 @@ import {
   extractSummaryWorkspaces,
   resolveParentRefWorkspace,
   applyRecordMeta,
+  resolveHeavyTrajectoryRollupRecord,
+  fetchFullGeneratorMetadata,
 } from './telemetry-rollup-helpers.mjs';
 
 export {
@@ -30,46 +33,10 @@ export {
   getDiscoveredSubagents,
   recordDiscoveredSubagents,
   rememberDiscoveredSubagentList,
+  fetchFullGeneratorMetadata,
 };
 
 const require = createRequire(import.meta.url);
-
-export async function fetchFullGeneratorMetadata(client, id) {
-  if (typeof client._fetchMetadataOnly === 'function') {
-    return await client._fetchMetadataOnly(id);
-  }
-  const allItems = [];
-  let curOffset = 0;
-  let totalGm = null;
-  let totalSteps = 0;
-  while (true) {
-    const page = await client.call('GetCascadeTrajectoryGeneratorMetadata', {
-      cascadeId: id,
-      generatorMetadataOffset: curOffset,
-      includeMessages: false,
-    });
-    const chunk = page?.generatorMetadata || page?.generatorMetadatas || [];
-    if (page?.numTotalGeneratorMetadata !== undefined && page?.numTotalGeneratorMetadata !== null) {
-      totalGm = Number(page.numTotalGeneratorMetadata);
-    }
-    if (page?.numTotalSteps !== undefined && page?.numTotalSteps !== null) {
-      totalSteps = Math.max(totalSteps, Number(page.numTotalSteps) || 0);
-    }
-    if (!chunk.length) break;
-    allItems.push(...chunk);
-    curOffset += chunk.length;
-    if (totalGm !== null && curOffset >= totalGm) break;
-  }
-  return {
-    numTotalSteps: totalSteps,
-    numTotalGeneratorMetadata: totalGm !== null ? totalGm : allItems.length,
-    trajectory: {
-      cascadeId: id,
-      steps: [],
-      generatorMetadata: allItems,
-    },
-  };
-}
 
 export function discoverLocalAppConversations() {
   return discoverLocalConversations({ host: 'app' });
@@ -537,6 +504,13 @@ export async function fetchUsageRollupBatch(tel, rawItems, opts = {}) {
         },
       };
       try {
+        if (isHeavyTrajectory(tel, id, { dbSize: itemDbSize })) {
+          records.push(await resolveHeavyTrajectoryRollupRecord({
+            id, client, usageCore, diskHit, sanitizeUsageRecord, summaryStub,
+            stepCount, isForkConv, effSubagent, effParentId, workspace, diskMeta,
+          }));
+          continue;
+        }
         if (client?.server?.mode === 'renderer-proxy' && typeof client.trajectory === 'function') {
           let fullTraj = await client.trajectory(id, { force: Boolean(opts?.force), summary: summaryStub, requireFull: true });
           if (fullTraj?.unchanged === true && !fullTraj?.trajectory) {
@@ -635,7 +609,7 @@ export async function fetchUsageRollupBatch(tel, rawItems, opts = {}) {
           let rawStepsLen = 0;
           let trajRes = null;
           let rawMetaRes = null;
-          if (effForkBase <= 0) {
+          if (effForkBase <= 0 && !isHeavyTrajectory(tel, id, { dbSize: itemDbSize })) {
             trajRes = await client.call('GetCascadeTrajectory', { cascadeId: id }).catch(() => null);
             const trajObj = trajRes?.trajectory;
             if (trajObj && typeof trajObj === 'object') {

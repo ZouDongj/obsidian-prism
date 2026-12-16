@@ -164,7 +164,7 @@
       }
     };
 
-    const canStreamMotion = () => ga(deOf(), 'data-ag-cs-motion') !== 'off' && !!(isF(isMotionStandardOrUltra) ? isMotionStandardOrUltra() : isMotionUltra());
+    const canStreamMotion = () => ga(deOf(), 'data-ag-cs-motion') !== 'off' && ga(deOf(), 'data-ag-cs-native-chat-extras') !== 'on' && !!(isF(isMotionStandardOrUltra) ? isMotionStandardOrUltra() : isMotionUltra());
     const isPerfOff = () => { const pm = ga(deOf(), 'data-ag-cs-perf-mode'); return pm === 'performance' || pm === 'eco'; };
     const canGpuMotion = () => canStreamMotion() && !isPerfOff();
     const isSbOff = () => ga(deOf(), A_SB) === 'off';
@@ -1218,7 +1218,6 @@ const measureNewLensOverlays = () => {
 const d = docOf();
 if (!isMotionStandardOrUltra() || !d) return [];
 const cands = new Set([...qsa(d, `.agy-overlay,.agy-fastpick,${_ts('context-menu-popup')},${_ts('context-menu-submenu-popup')}`)]);
-for (const el of qsa(d, S_OVP)) { const p = peOf(el); if (p && tagOf(p) === 'DIV') cands.add(p); }
 const freshNew = [], bus = getBus();
 for (const ov of cands) if (!ha(ov, 'data-hover-card-popup') && !seenOverlays.has(ov) && !bus?.isSkipped?.(ov)) freshNew.push(ov);
 if (!freshNew.length) return [];
@@ -1237,8 +1236,8 @@ setProp(ov, '--ag-origin-y', `${rd(mx(-40, mn(r.height + 40, trig.y - r.top)))}p
 }
 let idx = 0;
 for (const item of qsa(ov, '[role="option"], [role="menuitem"], [data-testid]')) {
-const role = ga(item, 'role'), tid = ga(item, A_TID) || '';
-if (role === 'option' || role === 'menuitem' || tid.startsWith('overview-panel-row-') || tid === 'subagent-node' || tid === 'artifact-row') {
+const role = ga(item, 'role');
+if (role === 'option' || role === 'menuitem') {
 setProp(item, '--ag-row-i', String(idx++));
 setAttrIfChanged(item, 'data-ag-row-stagger', '1');
 if (idx >= 12) break;
@@ -1251,7 +1250,7 @@ const d = docOf();
 if (!d) return;
 for (const el of qsa(d, S_OVP)) {
 const p = peOf(el);
-if (p && tagOf(p) === 'DIV') { setAttrIfChanged(p, 'data-ag-cs-overview-shell', '1'); setAttrIfChanged(p, 'data-ag-cs-prism-box', '1'); setAttrIfChanged(p, 'data-ag-cs-prism-mirror', '1'); }
+if (p && tagOf(p) === 'DIV') { if (ha(p, 'data-ag-cs-overview-shell')) ra(p, 'data-ag-cs-overview-shell'); if (ha(p, 'data-ag-cs-prism-box')) ra(p, 'data-ag-cs-prism-box'); if (ha(p, 'data-ag-cs-prism-mirror')) ra(p, 'data-ag-cs-prism-mirror'); }
 }
 if (!isMotionStandardOrUltra()) return;
 if (measuredOverlays) return applyLensOverlays(measuredOverlays);

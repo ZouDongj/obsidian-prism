@@ -137,6 +137,7 @@ test('Law 4+: Declarative CHANNEL_REGISTRY multi-channel payloads stay within pe
     telemetryModule: 'off',
     effortSliderModule: 'off',
     sidebarNavFold: 'off',
+    sidebarHoverPeek: 'off',
     scrollBottomMotion: 'instant',
     sidebarRestyle: false,
     motionLevel: 'off',

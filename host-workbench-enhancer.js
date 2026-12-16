@@ -32,7 +32,6 @@
   const S_NT = '[data-testid="conversation-navigator-turn"]';
   const S_NG = '[data-testid="conversation-navigator-group"]';
   const S_TRIG = '.ag-cs-nav-outline-trigger';
-  const A_OVC = 'data-ag-ov-sec-closing';
 
   const UI_RAW = {
     'zh-CN': '折叠|展开|行|提问导航| 轮|收起步骤|已收起 | 项|已是最简|过滤本会话提问...|无匹配提问|章节|',
@@ -272,18 +271,26 @@
     let deferredThemeTimer = null;
     const sonarTimers = new Set();
 
-    // Dedicated timer/rAF sets for non-Diff animations (strictly decoupled from Channel 6 Inline Diff)
     const nonDiffAnimTimers = new Set();
-    const ovSecAnimRafs = new Set();
     let scrollGlideRaf = 0, scrollGlideCleanup = null, lastAmbientSyncAt = 0, ambientThrottleTimer = 0;
     let sidebarMoreExpanded = false, sidebarMoreBtn = null;
     const hostStyleIndex = (win?.__agPrismHostStyleIndex || G.__agPrismHostStyleIndex)?.create?.(doc) || null;
     const middleAutoscroll = (win?.__agPrismMiddleAutoscroll || G.__agPrismMiddleAutoscroll)?.createMiddleAutoscrollController?.({ doc, win, isDestroyed: isDead }) || null;
+    const peekMod = win?.__agPrismSidebarHoverPeek || G.__agPrismSidebarHoverPeek || (typeof require === 'function' ? (() => { try { return require('./src/runtime/sidebar-hover-peek.js'); } catch { return null; } })() : null);
+    const peekCtl = peekMod?.create?.({
+      doc, win, getLang, getConfig, isDead,
+      isReducedMotionNow: () => isReducedMotionNow(),
+      mut, setA, markNoTr,
+      isOutlineOpen: () => outlineOpen,
+      closeNavOutline: () => closeNavOutline(),
+      onPeekOpened: () => { stats.sidebarPeekCount++; },
+    }) || null;
     const sidebarMotion = (win?.__agPrismSidebarMotion || G.__agPrismSidebarMotion)?.create?.(doc, win, getConfig) || null;
 
     const clrA = (e, k) => { if (ha(e, k)) ra(e, k); };
     const togA = (e, k, on) => { if (on) setA(e, k, '1'); else clrA(e, k); };
     const clrT = (tid) => { if (tid) { clearTimeout(tid); nonDiffAnimTimers.delete(tid); } return 0; };
+    const isSidebarCollapsedNow = () => Boolean(peekCtl?.isSidebarCollapsedNow?.());
 
     const stats = {
       postMessageCount: 0,
@@ -293,6 +300,7 @@
       foldedStepsLastRun: 0,
       scrollGlideCount: 0,
       healedScrollFloors: 0,
+      sidebarPeekCount: 0,
     };
 
     function getStrings() {
@@ -683,6 +691,14 @@ function collectScopedPres(scanScopes) {
 }
 function syncCodeBlocks(scanScopes = null, activeConv = null) {
 if (isDead() || !doc?.querySelectorAll) return;
+if ((getConfig() || {}).nativeChatExtras === 'on') {
+mut(() => {
+qa(doc, '.ag-cs-code-fold-btn').forEach((n) => n.remove());
+qa(doc, '[data-ag-cs-code-folded]').forEach((el) => ra(el, 'data-ag-cs-code-folded'));
+qa(doc, '[data-ag-cs-code-sticky]').forEach((el) => ra(el, 'data-ag-cs-code-sticky'));
+});
+return;
+}
 const pres = collectScopedPres(scanScopes);
 if (!pres.length) return;
 const convScopes = activeConv && activeConv.isConnected !== false ? [activeConv] : (() => { const vs = findAllConvViews(); return vs.length > 0 ? vs : [findPrimaryConvView()].filter(Boolean); })();
@@ -898,7 +914,7 @@ return true;
 
     function cancelOpenOutlineRaf() { openOutlineRaf = cAF(openOutlineRaf); pendingOpenRail = null; }
     function scheduleOpenNavOutline(rail) {
-      if (isDead() || !doc) return;
+      if (isDead() || !doc || isSidebarCollapsedNow()) return;
       cancelHideOutlineTimer();
       if (typeof win?.requestAnimationFrame !== 'function') { openNavOutline(rail); return; }
       pendingOpenRail = rail;
@@ -1016,7 +1032,7 @@ return true;
     }
     function openNavOutline(railOverride = null) {
       cancelOpenOutlineRaf();
-      if (isDead() || !doc || isHostGroupCardVisible()) return false;
+      if (isDead() || !doc || isHostGroupCardVisible() || isSidebarCollapsedNow()) return false;
       cancelHideOutlineTimer();
       const navRail = railOverride || qs(doc, '[data-testid="conversation-navigator"]');
       if (!navRail) return false;
@@ -1121,17 +1137,6 @@ function syncPermissionsMenuState() {
     }
   });
 }
-function hasActiveFiberSubagents(secEl) {
-  if (!secEl) return false;
-  try {
-    const btn = qs(secEl, 'button') || secEl;
-    for (let d = 0, f = readReactFiber(btn); d < 9 && f; d++, f = f.return)
-      for (let s = 0, st = f.memoizedState; s < 8 && st; s++, st = st.next) { const v = st.memoizedState; if (v && typeof v === 'object' && Array.isArray(v.activeRootIds) && v.activeRootIds.length > 0) return true; }
-  } catch {}
-  return false;
-}
-const activeOvRun = new Set();
-const isOvVis = (el) => !!(el && el.isConnected !== false && !el.hidden && ga(el, 'aria-hidden') !== 'true' && ga(el, 'data-state') !== 'closed' && !ha(el, 'data-ending-style') && el.style?.display !== 'none' && el.style?.visibility !== 'hidden' && !/(?:^|\s)(?:hidden|invisible|opacity-0|pointer-events-none)(?:\s|$)/.test(el.className || ''));
 const AMB_SEL = '[data-testid="subagent-node"],[data-testid="running-row"],[data-testid="background-task-row"],[data-testid="step-plan"],[data-testid="overview-panel"],[data-ag-cs-overview-shell="1"]';
 function syncSubagentRunningAmbient(force = false, scanScopes = null) {
   if (isDead() || !doc?.querySelectorAll) return;
@@ -1145,51 +1150,20 @@ function syncSubagentRunningAmbient(force = false, scanScopes = null) {
   }
   ambientThrottleTimer = clrT(ambientThrottleTimer);
   lastAmbientSyncAt = now;
-  const SP = '[data-testid="status-loading-spinner"], [data-testid="status-task-running"]', scoped = !force && scanScopes?.length > 0;
+  const scoped = !force && scanScopes?.length > 0;
   const matched = scoped ? collectScoped(scanScopes, AMB_SEL) : qa(doc, AMB_SEL);
-  if (!matched.length && !activeOvRun.size) return;
-  const rows = [], sps = [], ovPanels = [], ovShells = [];
-  for (const el of matched) {
-    const tid = ga(el, 'data-testid');
-    if (tid === 'subagent-node' || tid === 'running-row' || tid === 'background-task-row') rows.push(el);
-    else if (tid === 'step-plan') sps.push(el);
-    else if (tid === 'overview-panel') ovPanels.push(el);
-    if (ga(el, 'data-ag-cs-overview-shell') === '1') ovShells.push(el);
-  }
-  let anyInRun = null;
-  const getAnyInRun = () => {
-    if (anyInRun !== null) return anyInRun;
-    anyInRun = false;
-    for (const rp of qa(doc, '[data-testid="running-items-panel"].grid-rows-\\[1fr\\]')) if (qs(rp, SP)) { anyInRun = true; break; }
-    return anyInRun;
-  };
+  if (!matched.length) return;
   mut(() => {
-    for (const r of rows) togA(r, 'data-ag-sub-running', qs(r, SP));
-    for (const sp of sps) togA(sp, 'data-ag-sp-running', qs(sp, '[data-testid="step-plan-item"][data-status="in_progress"] [data-testid="status-loading-spinner"]'));
-    const liveOv = new Set();
-    for (const ovPanel of ovPanels) {
-      const ovShell = cl(ovPanel, '[data-ag-cs-overview-shell="1"]') || ovPanel.parentElement || null;
-      const vis = isOvVis(ovPanel) && (!ovShell || isOvVis(ovShell));
-      const ovCv = vis ? cl(ovPanel, S_CV) : null;
-      const localRun = vis && (ovCv ? Boolean(qs(qs(ovCv, '[data-testid="running-items-panel"].grid-rows-\\[1fr\\]'), SP)) : getAnyInRun());
-      let ovRun = vis && (localRun || Boolean(qs(ovPanel, SP)));
-      for (const sec of qa(ovPanel, '.p-1')) {
-        const hb = qs(sec, 'button');
-        if (!hb) continue;
-        const secRun = vis && (Boolean(qs(sec, SP)) || hasActiveFiberSubagents(sec));
-        togA(hb, 'data-ag-sub-sec-running', secRun);
-        if (secRun) ovRun = true;
+    for (const el of matched) {
+      const tid = ga(el, 'data-testid');
+      if (tid === 'subagent-node' || tid === 'running-row' || tid === 'background-task-row') clrA(el, 'data-ag-sub-running');
+      else if (tid === 'step-plan') togA(el, 'data-ag-sp-running', qs(el, '[data-testid="step-plan-item"][data-status="in_progress"] [data-testid="status-loading-spinner"]'));
+      else if (tid === 'overview-panel') {
+        const ovShell = cl(el, '[data-ag-cs-overview-shell="1"]') || el.parentElement || null;
+        for (const sec of qa(el, '.p-1')) clrA(qs(sec, 'button'), 'data-ag-sub-sec-running');
+        clrA(ovShell, 'data-ag-overview-running');
       }
-      if (ovShell) {
-        togA(ovShell, 'data-ag-overview-running', ovRun);
-        if (ovRun) { liveOv.add(ovShell); activeOvRun.add(ovShell); } else activeOvRun.delete(ovShell);
-      }
-    }
-    for (const sh of ovShells) if (!liveOv.has(sh)) { clrA(sh, 'data-ag-overview-running'); activeOvRun.delete(sh); }
-    for (const sh of [...activeOvRun]) {
-      if (!liveOv.has(sh) && (!scoped || !isOvVis(sh) || !isOvVis(qs(sh, '[data-testid="overview-panel"]')))) {
-        clrA(sh, 'data-ag-overview-running'); activeOvRun.delete(sh);
-      }
+      if (ga(el, 'data-ag-cs-overview-shell') === '1') clrA(el, 'data-ag-overview-running');
     }
   });
 }
@@ -1217,8 +1191,18 @@ if (ha(cur, 'data-autoscroll-overlay-host') || isM(cur, S_PANE_SCOPE)) break;
 }
 return null;
 }
+const TOP_BTN_RE = /(?:scroll|back)\s*to\s*top|\u9876\u90e8|\u9802\u90e8|\u5148\u982d|\ub9e8\s*\uc704|arriba|haut|oben|yukari|len\s*dau|topo/i;
+function isScrollTopBtn(el) {
+if (!el) return false;
+const c = typeof el.className === 'string' ? el.className : String(ga(el, 'class') || ''), clL = el.classList;
+if (clL?.contains?.('bottom-4') || /\bbottom-\d+\b/.test(c)) return false;
+if (clL?.contains?.('top-4') || /\btop-\d+\b/.test(c)) return true;
+if (TOP_BTN_RE.test(`${ga(el, 'aria-label') || ''} ${ga(el, 'title') || ''} ${ga(el, 'data-testid') || ''}`) || (el.style?.top && !el.style?.bottom)) return true;
+const d = ga(qs(el, 'path'), 'd') || '';
+return Boolean(d && d.includes('L480-780') && !d.includes('L480-180'));
+}
 function runFastScrollToBottom(btnEl) {
-if (isDead() || !doc || !win) return false;
+if (isDead() || !doc || !win || isScrollTopBtn(btnEl)) return false;
 const cfg = getConfig() || {};
 if (cfg.scrollBottomMotion === 'instant' || isReducedMotionNow()) return false;
 const vp = findLocalScrollViewport(btnEl);
@@ -1325,132 +1309,6 @@ if (lbl) { const txt = sidebarMoreExpanded ? getUiText('sidebarLessLabel', 'Less
 }
 });
 }
-function shouldAnimateNonDiff() {
-if (!win?.requestAnimationFrame || !doc?.getElementById) return false;
-if (!doc.getElementById('ag-prism-css') && !doc.getElementById('prism-style')) return false;
-return !isReducedMotionNow();
-}
-const Q_EXP = '[data-testid="queued-messages-expand-button"]', A_QA = 'data-ag-queued-act';
-function findQueuedMessageRow(btn, card) {
-let cur = btn?.parentElement;
-for (let d = 0; d < 6 && cur && cur !== card; d++, cur = cur.parentElement) {
-if (qs(cur, Q_EXP)) return null;
-const tid = ga(cur, 'data-testid') || '';
-if (tagU(cur) === 'LI' || (tid.includes('queued-message') && tid !== 'queued-messages-card')) return cur;
-if (Array.from(cur.children || []).some((k) => isElementLike(k) && k !== btn && !k.contains?.(btn) && tagU(k) !== 'BUTTON')) {
-return cur;
-}
-}
-const fb = btn?.parentElement;
-return fb && fb !== card && !qs(fb, Q_EXP) ? fb : null;
-}
-function triggerQueuedRowActionFeedback(btn, card) {
-if (isDead() || !btn || !card || ga(btn, 'data-testid') === 'queued-messages-expand-button') return false;
-const meta = `${ga(btn, 'data-testid') || ''} ${ga(btn, 'aria-label') || ''} ${ga(btn, 'title') || ''}`;
-if (!/send|delete|remove|trash|发送|發送|删除|刪除|送信|削除|전송|삭제/i.test(meta) && /\bedit\b|编辑|編輯|編集|수정/i.test(meta)) return false;
-if (isReducedMotionNow()) return false;
-const row = findQueuedMessageRow(btn, card);
-if (!row) return false;
-clrT(row._agQueuedActTimer);
-mut(() => setA(row, A_QA, '1'));
-const tid = setTimeout(() => {
-nonDiffAnimTimers.delete(tid);
-row._agQueuedActTimer = 0;
-if (!isDead() && row.isConnected !== false && ha(row, A_QA)) mut(() => ra(row, A_QA));
-}, 220);
-row._agQueuedActTimer = tid;
-nonDiffAnimTimers.add(tid);
-return true;
-}
-function clearOvSecTimers(secEl) {
-  if (!secEl) return;
-  for (const k of ['_agOvCloseTimer', '_agOvOpenTimer']) secEl[k] = clrT(secEl[k]);
-  if (secEl._agOvOpenRaf) {
-    ovSecAnimRafs.delete(secEl._agOvOpenRaf);
-    secEl._agOvOpenRaf = cAF(secEl._agOvOpenRaf);
-  }
-}
-function setOvSecSiblingsAnim(secEl, btn, mode) {
-let applied = false;
-mut(() => {
-for (const ch of secEl?.children || []) {
-if (!ch || ch === btn) continue;
-if (mode) {
-sa(ch, 'data-ag-ov-sec-anim', mode);
-applied = true;
-} else if (ha(ch, 'data-ag-ov-sec-anim')) {
-ra(ch, 'data-ag-ov-sec-anim');
-}
-}
-});
-return applied;
-}
-function scheduleOvSecOpenCleanup(secEl, btn) {
-clrT(secEl._agOvOpenTimer);
-const tid = setTimeout(() => {
-nonDiffAnimTimers.delete(tid);
-secEl._agOvOpenTimer = 0;
-if (isDead() || secEl.isConnected === false || ga(secEl, A_OVC) === '1') return;
-mut(() => {
-for (const ch of secEl.children || []) {
-if (ch && ch !== btn && ga(ch, 'data-ag-ov-sec-anim') === 'open') ra(ch, 'data-ag-ov-sec-anim');
-}
-});
-}, 165);
-secEl._agOvOpenTimer = tid;
-nonDiffAnimTimers.add(tid);
-}
-function handleOverviewSectionClick(ev) {
-const btn = cl(ev.target, 'button');
-if (!btn || ga(btn, 'data-testid') === 'overview-panel-customize-trigger' || ga(btn, 'aria-haspopup') === 'menu') return false;
-const secEl = btn.parentElement;
-if (!secEl?.classList?.contains?.('p-1') || secEl.firstElementChild !== btn || !cl(secEl, '[data-testid="overview-panel"]')) return false;
-if (secEl._agOvBypassClick) {
-secEl._agOvBypassClick = false;
-return true;
-}
-if (!shouldAnimateNonDiff()) {
-if (ga(secEl, A_OVC) === '1') {
-clearOvSecTimers(secEl);
-mut(() => ra(secEl, A_OVC));
-setOvSecSiblingsAnim(secEl, btn, null);
-}
-return false;
-}
-if ((secEl.children?.length || 0) > 1) {
-ev.preventDefault?.();
-ev.stopImmediatePropagation?.();
-clearOvSecTimers(secEl);
-if (ga(secEl, A_OVC) === '1') {
-mut(() => ra(secEl, A_OVC));
-if (setOvSecSiblingsAnim(secEl, btn, 'open')) scheduleOvSecOpenCleanup(secEl, btn);
-return true;
-}
-mut(() => sa(secEl, A_OVC, '1'));
-setOvSecSiblingsAnim(secEl, btn, 'closing');
-const closeTid = setTimeout(() => {
-nonDiffAnimTimers.delete(closeTid);
-secEl._agOvCloseTimer = 0;
-if (isDead() || secEl.isConnected === false) return;
-mut(() => {
-if (ha(secEl, A_OVC)) ra(secEl, A_OVC);
-});
-setOvSecSiblingsAnim(secEl, btn, null); secEl._agOvBypassClick = true;
-try { if (btn.isConnected !== false) btn.click?.(); } finally { secEl._agOvBypassClick = false; }
-}, 130);
-secEl._agOvCloseTimer = closeTid; nonDiffAnimTimers.add(closeTid); return true;
-}
-clearOvSecTimers(secEl);
-const tryOpen = (allowRaf) => {
-if (isDead() || secEl.isConnected === false || ga(secEl, A_OVC) === '1') return;
-if ((secEl.children?.length || 0) > 1) { if (setOvSecSiblingsAnim(secEl, btn, 'open')) scheduleOvSecOpenCleanup(secEl, btn); return; }
-if (allowRaf && typeof win?.requestAnimationFrame === 'function') {
-const rid = win.requestAnimationFrame(() => { ovSecAnimRafs.delete(rid); if (secEl._agOvOpenRaf === rid) secEl._agOvOpenRaf = 0; tryOpen(false); });
-secEl._agOvOpenRaf = rid; ovSecAnimRafs.add(rid);
-}
-};
-Promise.resolve().then(() => tryOpen(true)).catch(() => {}); return true;
-}
 function schedNonDiffTimer(fn, ms) {
 const tid = setTimeout(() => { nonDiffAnimTimers.delete(tid); if (!isDead()) fn(); }, ms);
 nonDiffAnimTimers.add(tid); return tid;
@@ -1469,10 +1327,7 @@ win?.requestAnimationFrame?.(() => { if (!isDead()) syncPermissionsMenuState(); 
 schedNonDiffTimer(syncPermissionsMenuState, 20); schedNonDiffTimer(syncPermissionsMenuState, 90); return;
 }
 const sb = cl(t, '.agy-scroll-bottom');
-if (sb) { if (runFastScrollToBottom(sb)) stopEv(ev); return; }
-if (handleOverviewSectionClick(ev)) return;
-const qb = cl(t, 'button'), qc = cl(qb, '[data-testid="queued-messages-card"]');
-if (qb && qc) return triggerQueuedRowActionFeedback(qb, qc);
+if (sb) { if (!isScrollTopBtn(sb) && runFastScrollToBottom(sb)) stopEv(ev); return; }
 const dh = cl(t, '[data-ag-cs-settings-dlg="1"] button, [role="dialog"] button, [role="dialog"] [role="tab"]');
 if (dh && !cl(dh, '#ag-cs-settings-sec')) {
 win?.requestAnimationFrame?.(() => { if (!isDead()) syncSettingsDialogChrome(doc, mut, setA); });
@@ -1483,7 +1338,11 @@ schedNonDiffTimer(() => syncSettingsDialogChrome(doc, mut, setA), 36);
 function onWinKeyDown(ev) {
 try {
 if (isDead() || !ev) return;
-if (ev.key === 'Escape') { if (win?.__agPrismInlineDiff?.closeMenuIfOpen?.()) return; if (outlineOpen) return closeNavOutline(); }
+if (ev.key === 'Escape') {
+if (win?.__agPrismInlineDiff?.closeMenuIfOpen?.()) return;
+if (outlineOpen) return closeNavOutline();
+if (peekCtl?.handleEscapeKey?.(ev)) return;
+}
 if (ev.altKey && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey && (ev.key === 'ArrowUp' || ev.key === 'ArrowDown') && !isEditableElement(ev.target)) {
 if (jumpUserTurn(ev.key === 'ArrowUp' ? -1 : 1, ev.target)) ev.preventDefault?.();
 }
@@ -1511,6 +1370,7 @@ if (isFull || flags.c || flags.l || flags.b || flags.r || flags.t || langChanged
 }
 if (isFull || flags.o || flags.c || flags.l || flags.b || flags.r || flags.t || langChanged) syncSubagentRunningAmbient(!!(isFull || flags.o), flags?.o ? null : scanScopes);
 if (isFull || flags.s || flags.r || flags.t || langChanged) syncSidebarOverflowTools();
+if (isFull || flags.s || flags.c || flags.r || flags.t || langChanged) peekCtl?.syncSidebarHoverPeek?.();
 if (isFull || flags.o || flags.c || flags.b || flags.r) syncPermissionsMenuState();
 if (isFull || flags.g || flags.o || flags.r) syncSettingsDialogChrome(doc, mut, setA);
 if (isFull || flags.c || flags.l || flags.b || flags.r || flags.t || langChanged) {
@@ -1524,13 +1384,12 @@ localDestroyed = true;
 try { hostStyleIndex?.destroy?.(); } catch {}
 try { sidebarMotion?.destroy?.(); } catch {}
 try { middleAutoscroll?.destroy?.(); } catch {}
+try { peekCtl?.destroy?.(); } catch {}
 cancelFoldRaf(); cancelOpenOutlineRaf(); cancelHideOutlineTimer(); cancelScrollGlide();
 foldFeedbackTimer = cTO(foldFeedbackTimer);
 deferredThemeTimer = cTO(deferredThemeTimer);
 ambientThrottleTimer = cTO(ambientThrottleTimer);
 [sonarTimers, nonDiffAnimTimers].forEach((s) => { s.forEach(clearTimeout); s.clear(); });
-if (win?.cancelAnimationFrame) for (const r of ovSecAnimRafs) try { win.cancelAnimationFrame(r); } catch {}
-ovSecAnimRafs.clear();
 try { win?.__agPrismInlineDiff?.unbindHooks?.(); } catch {}
 if (win?.removeEventListener) try { win.removeEventListener('click', onDocClickCapture, true); win.removeEventListener('keydown', onWinKeyDown); } catch {}
 pruneUnsubs(iframeUnsubscribers, true, boundIframes);
@@ -1540,16 +1399,16 @@ try { iframeRo?.disconnect?.(); } catch {}
 iframeRo = null;
 pruneUnsubs(navRailUnsubscribers, true, boundNavRails);
 lastOutlineStructSig = ''; lastOutlineActiveIdx = -1; activeOutlineBtn = null;
-outlineItemBtnByIdx.clear(); activeOvRun.clear(); lastOutModRes = lastOutModRail = null;
+outlineItemBtnByIdx.clear(); lastOutModRes = lastOutModRail = null;
 if (doc?.querySelectorAll) {
 mut(() => {
 qa(doc, '.ag-cs-code-fold-btn,.ag-cs-nav-outline-popover,.ag-cs-nav-outline-trigger,.ag-cs-sb-more-wrap').forEach((n) => n.remove());
 for (const k of 'cs-code-folded|cs-code-sticky|perm-selected|perm-sandbox-sep|sub-running|sub-sec-running|overview-running|sp-running|sb-more-hidden|sb-more-item|scrolling|ov-sec-anim|cs-settings-dlg|cs-settings-nav|cs-nav-active'.split('|')) {
 const a = 'data-ag-' + k; qa(doc, `[${a}]`).forEach((el) => ra(el, a));
 }
-qa(doc, `[${A_QA}]`).forEach((el) => { ra(el, A_QA); delete el._agQueuedActTimer; });
-qa(doc, `[${A_OVC}]`).forEach((el) => {
-ra(el, A_OVC);
+qa(doc, '[data-ag-queued-act]').forEach((el) => { ra(el, 'data-ag-queued-act'); delete el._agQueuedActTimer; });
+qa(doc, '[data-ag-ov-sec-closing]').forEach((el) => {
+ra(el, 'data-ag-ov-sec-closing');
 for (const k of '_agOvBypassClick,_agOvCloseTimer,_agOvOpenTimer,_agOvOpenRaf'.split(',')) delete el[k];
 });
 });
@@ -1568,12 +1427,16 @@ closeNavOutline,
 toggleInlineDiffPreview: (...a) => win?.__agPrismInlineDiff?.toggleInlineDiffPreview?.(...a) ?? false,
 runFastScrollToBottom,
 syncSidebarOverflowTools,
+syncSidebarHoverPeek: () => peekCtl?.syncSidebarHoverPeek?.(),
+rememberSidebarWidth: () => peekCtl?.rememberSidebarWidth?.(),
+exitSidebarZero: () => peekCtl?.exitSidebarZero?.(),
 getDebugState: () => ({
 ...stats,
 inlineDiffToggleCount: win?.__agPrismInlineDiff?.getDebugState?.()?.inlineDiffToggleCount ?? 0,
 outlineOpen,
 lastCascadeId,
 sidebarMoreExpanded,
+...(peekCtl ? peekCtl.getState() : { peekState: false, peekWidthPx: 256 }),
 cachedThemeSig: cachedThemeSample?.sig || null,
 }),
       destroy,

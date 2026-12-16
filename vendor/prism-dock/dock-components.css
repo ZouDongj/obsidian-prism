@@ -120,12 +120,14 @@
 [data-seg-count="4"], [data-seg-count="5"], [data-seg-count="6"] {
   display: grid; grid-auto-flow: row; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 4px;
 }
+[data-seg-count="4"]:not(.is-compact) { grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); }
 [data-seg-count="4"] button, [data-seg-count="5"] button, [data-seg-count="6"] button {
   height: auto; min-height: 28px; white-space: normal; line-height: 1.25; text-align: center; padding: 5px 6px; overflow: visible; text-overflow: clip;
 }
 @container dock-main (max-width: 440px) {
   .seg-group:not(.is-compact), .prism-seg, .dock-segment { display: grid; grid-auto-flow: row; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 4px; }
   [data-seg-count="3"]:not(.is-compact) { grid-template-columns: repeat(auto-fit, minmax(74px, 1fr)); }
+  [data-seg-count="4"]:not(.is-compact) { grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); }
   .seg-group:not(.is-compact) .seg-btn, .prism-seg-btn, .dock-seg-btn { height: auto; min-height: 28px; white-space: normal; line-height: 1.25; text-align: center; padding: 5px 6px; overflow: visible; text-overflow: clip; }
   .ctrl-row:not(.is-stacked), .prism-row:not(.is-stacked), .dock-row:not(.is-stacked) { flex-wrap: wrap; }
   .ctrl-row > .ctrl-action > .prism-select { width: 100%; }
@@ -158,6 +160,9 @@
 .prism-select { width: auto; min-width: 112px; max-width: 100%; flex: 0 1 210px; }
 .prism-input.is-full, .prism-select.is-full, .dock-form-field .dock-input, .dock-binding-box .dock-input { width: 100%; max-width: none; flex: 0 0 auto; }
 .dock-inline-group .dock-input { flex: 1 1 0; }
+.dock-font-row { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; }
+.dock-font-row > .prism-input, .dock-font-row > .prism-input.is-full { flex: 1 1 0; width: auto; min-width: 0; }
+.dock-font-row > button { flex-shrink: 0; height: 32px; }
 .dock-input-sm { width: 88px; max-width: 88px; text-align: right; }
 .prism-input::placeholder, .dock-input::placeholder, .dock-textarea::placeholder { color: var(--ink-muted); }
 .dock-textarea {
@@ -351,6 +356,7 @@
 .ws-subparams{display:grid;grid-template-rows:1fr;opacity:1;transition:grid-template-rows 180ms var(--ease-dock),opacity 160ms ease}
 .ws-subparams[data-collapsed="1"]{grid-template-rows:0fr;opacity:0;pointer-events:none}
 .ws-subparams > .ws-subparams-inner{overflow:hidden;min-height:0;display:flex;flex-direction:column;gap:10px}
+.ws-subparams:not([data-collapsed="1"]) > .ws-subparams-inner{margin:-3px;padding:3px}
 .profile-list{display:flex;flex-direction:column;gap:8px}
 .dock-profile-item{padding:10px 12px;border-radius:11px;background:var(--recessed);display:flex;flex-direction:column;gap:7px}
 .dock-profile-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px}
