@@ -919,7 +919,6 @@ test('style.css covers all 6 Wave-2 config hooks, eliminates double borders & en
     '.agy-textarea',
     '.agy-select-trigger',
     '[data-slot="toggle-group"]',
-    '.agy-live-dock-slot',
     '[data-testid="autonomous-mode-inline"]',
     '[data-testid="background-task-row"]',
     '[data-testid="subagent-stop"]',
@@ -954,6 +953,11 @@ test('style.css covers all 6 Wave-2 config hooks, eliminates double borders & en
     '.agy-sidebar-raised',
   ]) {
     assert.ok(css.includes(d11Sel), `Expected style.css to cover D11 native surface selector/token: ${d11Sel}`);
+  }
+  const wpSurfSrc = fs.readFileSync(path.join(__dirname, '..', 'vendor', 'wallpaper', 'optics-css-surfaces.js'), 'utf8');
+  for (const voiceOverlaySel of ['[data-testid="live-docked"]', '.agy-live-dock-slot']) {
+    assert.equal(css.includes(voiceOverlaySel), false, `style.css must not treat docked voice overlay ${voiceOverlaySel} as an inline pill`);
+    assert.equal(wpSurfSrc.includes(voiceOverlaySel), false, `optics-css-surfaces.js INLINE_PILL must not style docked voice overlay ${voiceOverlaySel}`);
   }
   assert.equal(/[^\x00-\x7F]/.test(css), false, 'style.css must contain zero non-ASCII chars');
   assert.equal(/:has\(/.test(css), false, 'style.css must contain zero :has()');

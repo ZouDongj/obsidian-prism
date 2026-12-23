@@ -7,6 +7,7 @@ using System.IO.Compression;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -2392,22 +2393,21 @@ namespace AgyClaudeStyle.Installer
         private const string FallbackSwarmI18nRemoveExpression =
             "(() => { try { window.__agPrismSwarmI18n && window.__agPrismSwarmI18n.destroy && window.__agPrismSwarmI18n.destroy(); } catch {} try { document.documentElement && document.documentElement.removeAttribute && document.documentElement.removeAttribute('data-ag-prism-swarm-i18n'); } catch {} try { delete window.__agPrismSwarmI18n; } catch {} try { delete globalThis.__agPrismSwarmI18n; } catch {} try { delete window.__agPrismSwarmI18nFactory; } catch {} try { delete globalThis.__agPrismSwarmI18nFactory; } catch {} return { ok: true, status: 'off' }; })()";
 
-        private static readonly System.Text.RegularExpressions.Regex SensitiveUrlQueryRegex =
-            new System.Text.RegularExpressions.Regex(
-                @"([?&](?:token|auth|signature|key|secret)=)[^&\s#""']+",
-                System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled
-            );
-
-        private static readonly System.Text.RegularExpressions.Regex SwarmSidecarHostRegex =
-            new System.Text.RegularExpressions.Regex(
-                @"^swarm--swarm_board-\d+$",
-                System.Text.RegularExpressions.RegexOptions.Compiled
-            );
+        private static readonly Regex SensitiveUrlQueryRegex = new Regex(
+            @"([?&](?:token|auth|signature|key|secret|csrf|_workstationAccessToken|_cloudshellAccessToken)=)[^&\s#""']+",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex SensitiveUrlFragmentRegex = new Regex(@"#([^\s""'<>]+)", RegexOptions.Compiled);
+        private static readonly Regex BootstrapFragmentParamRegex = new Regex(@"(^|&)t=[^&]+", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex SwarmSidecarHostRegex = new Regex(@"^swarm--swarm_board-\d+$", RegexOptions.Compiled);
 
         private static string RedactSensitiveUrl(string raw)
         {
             if (string.IsNullOrEmpty(raw)) return "";
-            return SensitiveUrlQueryRegex.Replace(raw, "$1<REDACTED>");
+            string redacted = SensitiveUrlQueryRegex.Replace(raw, "$1<REDACTED>");
+            return SensitiveUrlFragmentRegex.Replace(
+                redacted,
+                m => "#" + BootstrapFragmentParamRegex.Replace(m.Groups[1].Value, "$1t=<REDACTED>")
+            );
         }
 
         private static bool IsSwarmSidecarUrl(string rawUrl)

@@ -80,7 +80,7 @@ export function fallbackQuotaFromUserStatus(user, now = Date.now()) {
     let displayName = label || modelId || 'Quota Pool';
     if (/argon|wtu/.test(hay)) { family = 'gemini-argon'; displayName = 'Gemini (Argon)'; }
     else if (/claude|anthropic|sonnet|opus|haiku|gpt|openai|\bo[134]\b|(?:^|[\s/_-])3p(?:$|[\s/_-])/.test(hay)) { family = 'claude'; displayName = 'Claude / GPT'; }
-    else if (/gemini|google|neon|carbon|hydrogen|orchestrator|\bpro\b|\bflash\b/.test(hay)) { family = 'gemini'; displayName = 'Gemini'; }
+    else if (/gemini|google|neon|carbon|hydrogen|helium|orchestrator|\bpro\b|\bflash\b/.test(hay)) { family = 'gemini'; displayName = 'Gemini'; }
     else if (modelId || label) { family = (modelId || label).toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'model'; }
     let winKey = '5h';
     if (typeof qi.window === 'string' && qi.window.trim()) {

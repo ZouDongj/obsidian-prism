@@ -47,13 +47,13 @@ export function canonicalModelBase(raw) {
 }
 
 const cleanStr = (v) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 256) : '');
-const QUOTA_KNOWN_RE = /gemini|claude|anthropic|sonnet|opus|haiku|gpt|openai|\bo[134]\b|codex|argon|neon|carbon|hydrogen|orchestrator|deepseek|minimax/i;
+const QUOTA_KNOWN_RE = /gemini|claude|anthropic|sonnet|opus|haiku|gpt|openai|\bo[134]\b|codex|argon|neon|carbon|hydrogen|helium|orchestrator|deepseek|minimax/i;
 
 function modelFamilyOf(raw) {
   const s = (formatModelName(raw) || String(raw || '')).toLowerCase();
   if (!s) return '';
   if (/claude|anthropic|sonnet|opus|haiku/.test(s)) return 'claude';
-  if (/gemini|orchestrator|neon|carbon|argon|hydrogen/.test(s)) return 'gemini';
+  if (/gemini|orchestrator|neon|carbon|argon|hydrogen|helium/.test(s)) return 'gemini';
   if (/gpt|openai|\bo[134]\b|codex/.test(s)) return 'openai';
   if (/deepseek/.test(s)) return 'deepseek';
   if (/minimax/.test(s)) return 'minimax';

@@ -1517,13 +1517,13 @@ test('voice recording button and voice-live-pill preserve red active surface and
     `Idle transparent/hover-wash rules on voice buttons must exclude .bg-red-500 and .bg-red-600: ${JSON.stringify(unsafeBgOverrides)}`
   );
 
-  // 2) Active voice-live-pill unlocks width:auto and protects its 2nd child slot from forced 28px lock
+  // 2) Active voice-live-pill unlocks width:auto / height:auto and protects its 2nd child slot from forced 28px lock
   assert.ok(
-    flat.includes('[data-testid="voice-live-pill"].bg-red-600{width:auto!important}'),
-    'Active voice-live-pill must unlock width:auto'
+    flat.includes('[data-testid="voice-live-pill"]:is(.bg-red-600,[data-recording="true"],[data-phase="recording"],[data-phase="paused"]){width:auto!important;height:auto!important;min-height:28px!important}'),
+    'Active voice-live-pill must unlock width:auto and height:auto with min-height:28px'
   );
   assert.ok(
-    flat.includes('[data-testid="voice-live-pill"]:not(.bg-red-600)>span:nth-child(2)'),
-    'voice-live-pill 28px child lock must apply only when idle (not .bg-red-600)'
+    flat.includes('[data-testid="voice-live-pill"]:not(.bg-red-600,[data-recording="true"],[data-phase="recording"],[data-phase="paused"])>span:nth-child(2)'),
+    'voice-live-pill 28px child lock must apply only when idle (not active recording/paused states)'
   );
 });

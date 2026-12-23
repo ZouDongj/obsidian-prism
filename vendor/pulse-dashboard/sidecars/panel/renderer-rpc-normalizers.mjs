@@ -126,7 +126,7 @@ export function normalizeApiProvider(provider, meta = {}) {
   if (/\bgpt\b|openai|\bo[134]\b/.test(hint)) {
     return 'API_PROVIDER_OPENAI';
   }
-  if (/\bgemini\b|neon|carbon|argon|hydrogen|orchestrator/.test(hint) || Number(provider) === 24) {
+  if (/\bgemini\b|neon|carbon|argon|hydrogen|helium|orchestrator/.test(hint) || Number(provider) === 24) {
     return 'API_PROVIDER_GOOGLE_GEMINI';
   }
   return typeof provider === 'string' ? provider : '';

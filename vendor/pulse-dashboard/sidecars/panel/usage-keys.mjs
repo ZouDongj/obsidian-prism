@@ -7,7 +7,7 @@ const DATE_FMT_CACHE = new Map();
 export function quotaModelFamily(value) {
   const s = String(value || '');
   if (/(?:^|[^a-z])argon(?:$|[^a-z])/i.test(s)) return 'gemini-argon';
-  if (/gemini|neon|hydrogen|carbon|orchestrator/i.test(s)) return 'gemini';
+  if (/gemini|neon|hydrogen|carbon|helium|orchestrator/i.test(s)) return 'gemini';
   if (
     /claude|sonnet|opus|haiku|anthropic|gpt|openai/i.test(s) ||
     /(?:^|[^a-z0-9])o[134](?:$|[^a-z0-9])/i.test(s) ||

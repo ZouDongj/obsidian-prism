@@ -391,7 +391,7 @@ enum CdpHelper {
         let url = pageUrl.trimmingCharacters(in: .whitespacesAndNewlines), ttl = title.trimmingCharacters(in: .whitespacesAndNewlines)
         if url.isEmpty { return false }
         let lowerUrl = url.lowercased()
-        for pfx in ["devtools://", "data:", "about:", "chrome:", "chrome-extension:", "edge:", "blob:", "plugin:"] {
+        for pfx in ["devtools://", "data:", "about:", "chrome:", "chrome-extension:", "edge:", "blob:", "plugin:", "agy-mcp-app:", "agy-browser-stream:", "agy-favicon:"] {
             if lowerUrl.hasPrefix(pfx) { return false }
         }
         if isBareAuxiliaryTarget(title: ttl, pageUrl: url) { return false }
@@ -1687,7 +1687,7 @@ enum CdpHelper {
             "  const href = String((typeof location !== 'undefined' && location && location.href) || '');\n" +
             "  const ttl = String((typeof document !== 'undefined' && document && document.title) || '').trim();\n" +
             "  if (/^(?:untitled|launchpad)$/i.test(ttl) || /\\/launchpad(?:\\.html)?(?:[?#]|$)/i.test(href)) return { ok: false, skipped: true };\n" +
-            "  if (/^(devtools:|chrome:|chrome-extension:|edge:|about:|data:|blob:|plugin:)/i.test(href)) return { ok: false, skipped: true };\n" +
+            "  if (/^(?:devtools|chrome|chrome-extension|edge|about|data|blob|plugin|agy-mcp-app|agy-browser-stream|agy-favicon):/i.test(href)) return { ok: false, skipped: true };\n" +
             "  if (/^https?:\\/\\/(127\\.0\\.0\\.1|localhost|\\[::1\\])(?::\\d+)?\\/(?:viewer|sandbox|stream|api)(?:[/?#]|$)/i.test(href)) return { ok: false, skipped: true };\n" +
             "  const bootCfg = "
         )
@@ -1761,7 +1761,7 @@ enum CdpHelper {
         "    const href = loc && typeof loc.href === 'string' ? loc.href : '';\n" +
         "    if (href) {\n" +
         "      const low = href.toLowerCase();\n" +
-        "      if (low.startsWith('devtools://') || low.startsWith('data:') || low.startsWith('chrome:') || low.startsWith('chrome-extension:') || low.startsWith('edge:') || low.startsWith('blob:') || low.startsWith('plugin:')) return { ok: false, status: 'skipped-non-host' };\n" +
+        "      if (/^(?:devtools|data|chrome(?:-extension)?|edge|blob|plugin|agy-mcp-app|agy-browser-stream|agy-favicon):/.test(low)) return { ok: false, status: 'skipped-non-host' };\n" +
         "      if (low.startsWith('vscode-file://') || low.startsWith('app://') || low.startsWith('about:')) {\n" +
         "        const ttl = String(document.title || '').trim();\n" +
         "        if (/^(?:untitled|launchpad)$/i.test(ttl) || /\\/launchpad(?:\\.html)?(?:[?#]|$)/i.test(low)) return { ok: false, status: 'skipped-non-host' };\n" +
@@ -1993,7 +1993,7 @@ enum CdpHelper {
             "      } catch { return false; }\n    };\n    const checkHostIdentity = () => {\n      try {\n" +
             "        const href = String((typeof location !== 'undefined' && location && location.href) || '');\n" +
             "        const lowUrl = href.toLowerCase();\n        if (!lowUrl) return 'defer';\n" +
-            "        if (/^(devtools:|data:|about:|chrome:|chrome-extension:|edge:|blob:|plugin:)/.test(lowUrl)) return 'reject';\n" +
+            "        if (/^(?:devtools|data|about|chrome(?:-extension)?|edge|blob|plugin|agy-mcp-app|agy-browser-stream|agy-favicon):/.test(lowUrl)) return 'reject';\n" +
             "        const title = String((document && document.title) || '').trim();\n" +
             "        if (/^(?:untitled|launchpad)$/i.test(title) || /\\/launchpad(?:\\.html)?(?:[?#]|$)/i.test(lowUrl)) return 'reject';\n" +
             "        if (lowUrl.startsWith('vscode-file://') || lowUrl.startsWith('app://')) return 'allow';\n" +

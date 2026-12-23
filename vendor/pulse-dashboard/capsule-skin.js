@@ -297,7 +297,7 @@
     const byK = (k) => list.find((g) => qKind(g) === k), ms = String(model || '').toLowerCase();
     const pickG = /argon/.test(ms) ? byK('argon') || byK('gemini')
       : /claude|anthropic|sonnet|opus|haiku|gpt|openai|\bo[134]\b/.test(ms) ? byK('claude')
-      : /gemini|carbon|hydrogen|neon|orchestrator|pro|flash/.test(ms) ? byK('gemini') || byK('argon') : null;
+      : /gemini|carbon|hydrogen|neon|helium|orchestrator|pro|flash/.test(ms) ? byK('gemini') || byK('argon') : null;
     return pickG || list.find(hasQWin) || byK('gemini') || list[0];
   }
   const resolveQuotaGroup = (gs, m, w) => {

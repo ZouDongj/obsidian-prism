@@ -575,7 +575,24 @@ if (tokens[i] === token) return true;
 }
 return false;
 }
-function detectLayer1External(rootObj, doc) {
+function detectNativeHostI18n(doc, ownedLang) {
+var el = doc && doc.documentElement;
+if (el && !hasAttr(el, 'data-ag-prism-lang-owned')) {
+var lang = String(getAttr(el, 'lang') || el.lang || '').trim();
+if (lang && lang !== ownedLang && !/^en(?:$|[-_])/i.test(lang)) {
+return { hit: true, provider: 'native-host-i18n', detail: 'html-lang:' + lang };
+}
+}
+try {
+if (doc && isFn(doc.querySelector) && doc.querySelector('[data-testid="auto-locale-butter-bar"]')) {
+return { hit: true, provider: 'native-host-i18n', detail: 'dom:auto-locale-butter-bar' };
+}
+} catch (e) {}
+return null;
+}
+function detectLayer1External(rootObj, doc, ownedLang) {
+var nativeHost = detectNativeHostI18n(doc, ownedLang);
+if (nativeHost) return nativeHost;
 if (rootObj) {
 for (var g = 0; g < EXTERNAL_GLOBAL_SIGNATURE_GROUPS.length; g++) {
 var grp = EXTERNAL_GLOBAL_SIGNATURE_GROUPS[g];
@@ -634,12 +651,6 @@ for (var j = 0; j < KNOWN_EXTERNAL_ATTRS.length; j++) {
 var attr = KNOWN_EXTERNAL_ATTRS[j];
 if ((docEl && hasAttr(docEl, attr)) || (body && hasAttr(body, attr))) {
 return { hit: true, provider: 'generic-external', detail: 'attr:' + attr };
-}
-}
-if (docEl && !hasAttr(docEl, 'data-ag-prism-lang-owned')) {
-var htmlLang = String(getAttr(docEl, 'lang') || docEl.lang || '').trim();
-if (/^zh(?:$|[-_])/i.test(htmlLang)) {
-return { hit: true, provider: 'html-lang-zh', detail: 'html-lang:' + htmlLang };
 }
 }
 }
@@ -733,8 +744,9 @@ ratio: ratio,
 };
 }
 function detectExternalLocalization(rootObj, doc, options) {
-if (options && options.locale === 'tr') return { detected: false, layer: 0, reason: null, provider: null, detail: null };
-var l1 = detectLayer1External(rootObj, doc);
+var nativeOnly = options && options.locale === 'tr';
+var l1 = nativeOnly ? detectNativeHostI18n(doc, options.ownedLang) : detectLayer1External(rootObj, doc, options && options.ownedLang);
+if (!l1) return { detected: false, layer: 0, reason: null, provider: null, detail: null };
 if (l1.hit) return { detected: true, layer: 1, reason: 'external-ui-zh', provider: l1.provider || 'generic-external', detail: l1.detail };
 var l2 = detectLayer2ChromeZh(doc, options);
 if (l2.hit) return { detected: true, layer: 2, reason: 'external-ui-zh', provider: 'generic-zh-dom', detail: l2 };
@@ -1441,7 +1453,7 @@ var doc = opts.doc || (win && win.document) || (typeof document !== 'undefined' 
 try { if (win && win.__agPrismHostI18n && isFn(win.__agPrismHostI18n.destroy)) win.__agPrismHostI18n.destroy(); } catch (e) {}
 var mode = opts.mode === 'on' || opts.mode === 'off' ? opts.mode : 'auto';
 var locale = opts.locale === 'tr' ? 'tr' : 'zh-CN';
-var initialHtmlLang = doc && doc.documentElement ? getAttr(doc.documentElement, 'lang') : null;
+var initialHtmlLang, ownedLang = null;
 var nowFn = isFn(opts.nowFn) ? opts.nowFn : function () { return Date.now(); };
 var perfNowFn = isFn(opts.perfNowFn) ? opts.perfNowFn : isFn(opts.nowFn) ? nowFn : (typeof performance !== 'undefined' && isFn(performance.now) ? function () { return performance.now(); } : nowFn);
 var setTimeoutFn = isFn(opts.setTimeoutFn) ? opts.setTimeoutFn : function (fn, ms) { return setTimeout(fn, ms); };
@@ -1475,7 +1487,7 @@ var _ecs = new WeakMap(), attrConflictStates = new WeakMap(), _t2ss = new WeakMa
 var exemptElements=new WeakSet(),exemptNodes=new WeakSet(),processedAlerts=new WeakSet(),_xa=new WeakMap();
 var _mTx = _cwnt(), _mAt = _cwnt(), _t2M = _cwnt(), _blkT = _cwnt(), _ancE = _cwnt();
 var tier1State = null, offRetryTimers = new Set(), inOffRetryPass = false;
-var observer = null, observing = false, dirtyObserver = null, _dpa = false, winBlurObserver = null;
+var observer = null, observing = false, dirtyObserver = null, _dpa = false, rootUnsubs = [];
 var _pffs = false, _psrs = false, _pcvr = false;
 var _pns = [], _pnSet = new Set(), _phcn = [];
 var rafId = null, hoverScanTimer = null, hoverRafId = null, hoverCardTimer = null, focusWakeTimer = null, layer2bTimers = [];
@@ -1489,6 +1501,7 @@ var lastFastPassAt = 0, lastFastPassCount = 0;
 var MAX_NODES_PER_FRAME = 80, FRAME_BUDGET_MS = 5, INITIAL_SYNC_MAX_NODES = 160, INITIAL_SYNC_BUDGET_MS = 5;
 var MAX_PENDING_NODES = 4096, _L2W = 1200, CONFLICT_WINDOW_MS = 3000, NODE_CONFLICT_THRESHOLD = 3, GLOBAL_CONFLICT_NODE_THRESHOLD = 5, OFF_RETRY_DELAY_MS = 16;
 function isDocHidden() { return Boolean(doc && doc.hidden === true); }
+function _dead() { return !state.active || state.destroyed; }
 function isWinBlurAttrSet() { return Boolean(doc && doc.documentElement && getAttr(doc.documentElement, 'data-ag-cs-win-blur') === '1'); }
 function isPeriodicPickerOpen() { return Boolean(doc && doc.documentElement && getAttr(doc.documentElement, 'data-ag-pp-open') === '1'); }
 function isPerformancePerfMode() {
@@ -1647,7 +1660,7 @@ if (focusWakeTimer !== null) { try { clearTimeoutFn(focusWakeTimer); } catch (e)
 function _catl() {
 _dDrt(); _clrScChar(); _onDomMut = null; dirtyObserver = null; clearOffRetryTimers(); _cpwt();
 while (layer2bTimers.length > 0) { try { clearTimeoutFn(layer2bTimers.pop()); } catch (e) {} }
-if (winBlurObserver) { try { winBlurObserver.disconnect(); } catch (e) {} winBlurObserver = null; }
+while (rootUnsubs.length) { try { rootUnsubs.pop()(); } catch (e) {} }
 if (doc && isFn(doc.removeEventListener)) {
 if (domReadyHandler) doc.removeEventListener('DOMContentLoaded', domReadyHandler);
 if (hoverHandler) {
@@ -1718,6 +1731,13 @@ state.detectedProvider = yieldedFlag ? providerName || null : null; state.yielde
 hibernating = _pwb = _hd = _mwp = _isd = inOffRetryPass = false;
 lastFastPassAt = lastFastPassCount = 0;
 _catl(); _rbas(); _rt1s(); _rtrc();
+if (ownedLang && doc && doc.documentElement && getAttr(doc.documentElement, 'lang') === ownedLang) {
+try {
+if (initialHtmlLang === null) doc.documentElement.removeAttribute('lang');
+else doc.documentElement.setAttribute('lang', initialHtmlLang);
+} catch (e) {}
+}
+ownedLang = null;
 _pns.length = 0; _pnSet.clear(); _den.clear(); _gcr.length = 0;
 if (removeRootAttrFlag) removeRootStatusAttr(); else setRootStatusAttr(nextStatus);
 }
@@ -1725,16 +1745,16 @@ function yieldAndRollback(reason, providerName) {
 if (state.yielded || state.status === 'yielded') return;
 var rp = providerName || null;
 if (!rp && (reason === 'external-ui-zh' || reason === 'conflict-breaker')) {
-var l1 = detectLayer1External(win, doc);
+var l1 = detectLayer1External(win, doc, ownedLang);
 rp = l1.hit ? l1.provider : reason === 'external-ui-zh' ? 'generic-zh-dom' : 'conflict-breaker';
 }
 teardownRuntime('yielded', reason, true, rp, false);
 }
 function _socr(el) {
-if (!el || el.nodeType !== 1 || !state.active || state.destroyed || state.mode !== 'off' || exemptElements.has(el) || _opre.has(el)) return;
+if (!el || el.nodeType !== 1 || _dead() || state.mode !== 'off' || exemptElements.has(el) || _opre.has(el)) return;
 var tid = setTimeoutFn(function () {
 offRetryTimers.delete(tid); _opre.delete(el);
-if (!state.active || state.destroyed || state.mode !== 'off' || el.isConnected === false || exemptElements.has(el)) return;
+if (_dead() || state.mode !== 'off' || el.isConnected === false || exemptElements.has(el)) return;
 if (isPaused()) { _mwp = true; return; }
 var visited = new WeakSet(); _dObs(); inOffRetryPass = true;
 try { _trEl(el, visited, null, null); } catch (e) {}
@@ -1815,7 +1835,7 @@ _core(el);exemptElements.add(el);_blkT.add(el);
 if(!isAttrConflict)exemptDirectTextChildren(el);
 if(state.status!=='off-blocked'){
 state.status='off-blocked';state.reason='external-override-blocked';
-if(!state.detectedProvider){var l1Blk=detectLayer1External(win,doc);if(l1Blk.hit)state.detectedProvider=l1Blk.provider;}
+if(!state.detectedProvider){var l1Blk=detectLayer1External(win,doc,ownedLang);if(l1Blk.hit)state.detectedProvider=l1Blk.provider;}
 setRootStatusAttr('off-blocked');
 try{var pApi=win&&(win.__agPrism||win.__agClaudeStyle);if(pApi&&isFn(pApi.sync))pApi.sync();}catch(e){}
 }
@@ -1860,7 +1880,7 @@ if (exemptElements.has(el)) return true;
 if (attrName) return checkSingleAttrConflict(el, attrName);
 for (var i = 0; i < TRANSLATABLE_ATTRS.length; i++) {
 if (checkSingleAttrConflict(el, TRANSLATABLE_ATTRS[i])) return true;
-if (!state.active || state.destroyed) return true;
+if (_dead()) return true;
 }
 return false;
 }
@@ -1978,7 +1998,7 @@ st.entries[baseOrig] = true;
 }
 var sliceEdgeWhitespace = splitOuterWhitespace;
 function _enqn(node) {
-if (!node || !state.active || state.destroyed || node.isConnected === false || _pnSet.has(node)) return;
+if (!node || _dead() || node.isConnected === false || _pnSet.has(node)) return;
 if (_pns.length < MAX_PENDING_NODES) { _pns.push(node); _pnSet.add(node); }
 }
 function createScanBudget(maxNodes, budgetMs) {
@@ -2006,7 +2026,7 @@ if (probe.nodeType === 3 && (probe.nodeValue || '').trim()) { _enqn(ownerEl); re
 for (var rem = startChild; rem; rem = rem.nextSibling) { if (rem.nodeType === 1) _enqn(rem); }
 }
 function _trTx(node, knownSafeParent, nodeCtx) {
-if (!state.active || state.destroyed) return;
+if (_dead()) return;
 if (!node || node.nodeType !== 3) return;
 if (node.isConnected === false) return;
 if (exemptNodes.has(node)) return;
@@ -2061,7 +2081,7 @@ function _trAt(el, elCtx, onlyAttr) {
 if (!el || el.nodeType !== 1 || el.isConnected === false || exemptElements.has(el) || typeof el.getAttribute !== 'function') return;
 var wroteAnyAttr = false, hasUri = hasAttr(el, 'data-uri'), isScopedChrome = Boolean(elCtx && elCtx.state === 3), mpr = isScopedChrome ? getModelPanelRules() : null;
 for (var i = 0; i < TRANSLATABLE_ATTRS.length; i++) {
-if (!state.active || state.destroyed || exemptElements.has(el)) break;
+if (_dead() || exemptElements.has(el)) break;
 var attr = TRANSLATABLE_ATTRS[i];
 if (onlyAttr && attr !== onlyAttr) continue;
 if (!hasAttr(el, attr) || _iae(el, attr)) continue;
@@ -2081,7 +2101,7 @@ snap = null;
 }
 } else {
 if (checkSingleAttrConflict(el, attr)) {
-if (!state.active || state.destroyed || exemptElements.has(el)) break;
+if (_dead() || exemptElements.has(el)) break;
 continue;
 }
 mapRec = attrSnapshots.get(el);
@@ -2166,7 +2186,7 @@ _trAt(node, parentCtx, 'placeholder');
 return true;
 }
 function _trEl(el, visitedSet, boundaryCtx, budget) {
-if (!state.active || state.destroyed) return;
+if (_dead()) return;
 if (!el || el.nodeType !== 1 || el.isConnected === false || exemptElements.has(el)) return;
 var _bus = getHostDomBus();
 if (_bus && isFn(_bus.isSkipped) && _bus.isSkipped(el)) {
@@ -2182,7 +2202,7 @@ unsubCv = _bus.observeVisibility(cvRoot, function (info) {
 if (!info || info.skipped) return;
 if (unsubCv) { try { unsubCv(); } catch (e) {} var ui = cvUnsubs.indexOf(unsubCv); if (ui !== -1) cvUnsubs.splice(ui, 1); unsubCv = null; }
 observedCvEls.delete(cvRoot);
-if (!state.active || state.destroyed || cvRoot.isConnected === false || exemptElements.has(cvRoot)) return;
+if (_dead() || cvRoot.isConnected === false || exemptElements.has(cvRoot)) return;
 if (isPaused()) { _mwp = true; return; }
 _enqn(cvRoot);
 _sf();
@@ -2201,7 +2221,7 @@ if (visitedSet) { if (visitedSet.has(el)) return; visitedSet.add(el); }
 if (ctx.state === 1) {
 var sub = el.firstChild;
 while (sub) {
-if (!state.active || state.destroyed) return;
+if (_dead()) return;
 if (sub.nodeType === 1) {
 if (budget && budget.isExhausted()) { deferRemainingChildren(el, sub); return; }
 var subCtx = advanceBoundaryForChild(ctx, sub);
@@ -2241,7 +2261,7 @@ _wrTx(fwdSw.tail, fwdSw.tail.nodeValue, '。');
 }
 if (budget) budget.tick();
 for (var child = el.firstChild; child; child = child.nextSibling) {
-if (!state.active || state.destroyed) return;
+if (_dead()) return;
 if (child.nodeType === 3) {
 _trTx(child, true, ctx);
 } else if (child.nodeType === 1) {
@@ -2267,7 +2287,7 @@ function isSidebarProtectedAttrSelf(el) {
 return hasAttr(el, 'data-resource-name') || hasAttr(el, 'data-uri') || hasAttr(el, 'data-file-path') || hasAttr(el, 'data-file-href') || hasAttr(el, 'data-omni-path');
 }
 function _ssc(scope) {
-if (!state.active || state.destroyed || !doc || typeof doc.querySelectorAll !== 'function') return;
+if (_dead() || !doc || typeof doc.querySelectorAll !== 'function') return;
 var rootScope = scope && scope.nodeType === 1 ? scope : doc;
 if (rootScope !== doc) {
 if (rootScope.isConnected === false || exemptElements.has(rootScope)) return;
@@ -2283,7 +2303,7 @@ var tid = getAttr(el, 'data-testid');
 if (isSidebarUserTestId(tid) || isModelSelectorSelf(el, tid) || isSidebarProtectedAttrSelf(el)) return;
 _trAt(el);
 for (var ch = el.firstChild; ch; ch = ch.nextSibling) {
-if (!state.active || state.destroyed) return;
+if (_dead()) return;
 if (ch.nodeType === 3) _trTx(ch, true);
 else if (ch.nodeType === 1) walkSubtree(ch, false);
 }
@@ -2324,7 +2344,7 @@ for (var l = 0; l < listRoots.length; l++) scanListRoot(listRoots[l]);
 } catch (e) {}
 }
 function _sfs() {
-if (!state.active || state.destroyed || !doc || !doc.documentElement) return;
+if (_dead() || !doc || !doc.documentElement) return;
 var visitedSet = new WeakSet();
 _dObs();
 try {
@@ -2335,7 +2355,7 @@ _rObs();
 _attachScChar(doc.documentElement);
 }
 function _sbs() {
-if (!state.active || state.destroyed || !doc || !doc.documentElement) return;
+if (_dead() || !doc || !doc.documentElement) return;
 if (!hasRafSupport) {
 _isd = false;
 _sfs();
@@ -2353,7 +2373,7 @@ if (!isPaused() || (state.mode === 'auto' && nowFn() - bootAt <= _L2W)) {
 _rObs();
 _attachScChar(doc.documentElement);
 }
-if (state.active && !state.destroyed && _pns.length > 0) {
+if (!_dead() && _pns.length > 0) {
 _isd = true;
 _sf();
 } else {
@@ -2362,7 +2382,7 @@ _isd = false;
 }
 function _fpn() {
 rafId = null;
-if (!state.active || state.destroyed) return;
+if (_dead()) return;
 if (isPaused() && !canContinuePendingFlush()) {
 _isd = false;
 if (!hibernating) _eHib(true);
@@ -2390,7 +2410,7 @@ var shouldObserve = !isPaused() || (state.mode === 'auto' && nowFn() - bootAt <=
 _dObs();
 try {
 for (var i = 0; i < batch.length; i++) {
-if (!state.active || state.destroyed) break;
+if (_dead()) break;
 var node = batch[i];
 if (!node || node.isConnected === false) continue;
 if (i > 0 && budget.isExhausted()) {
@@ -2412,15 +2432,15 @@ budget.tick();
 }
 } catch (e) {}
 if (shouldObserve) _rObs();
-if (state.active && !state.destroyed && _pns.length > 0) {
+if (!_dead() && _pns.length > 0) {
 _sf();
 } else {
 _isd = false;
-if (state.active && !state.destroyed && isPaused() && !hibernating) _eHib(false);
+if (!_dead() && isPaused() && !hibernating) _eHib(false);
 }
 }
 function _sf() {
-if (!state.active || state.destroyed) return;
+if (_dead()) return;
 if (isPaused() && !canContinuePendingFlush()) {
 _isd = false;
 if (!hibernating) _eHib(true);
@@ -2513,7 +2533,7 @@ for (var t = b.lastElementChild, k = 0; k < 4; k++, t = t ? t.previousElementSib
 return false;
 }
 function _sfc(fullScan, triggerTarget) {
-if (!state.active || state.destroyed || !doc || !doc.body) return;
+if (_dead() || !doc || !doc.body) return;
 if (isPaused()) { if (!hibernating) _eHib(); return; }
 var candidates = [], candidateSet = new Set();
 function addCandidate(el) {
@@ -2554,7 +2574,7 @@ var visitedSet = new WeakSet();
 var domBus = (win && (win.__agDomBus || win.__agPrismDomBus)) || (typeof window !== 'undefined' && (window.__agDomBus || window.__agPrismDomBus));
 if (candidates.length > 24 && domBus && isFn(domBus.runChunked)) {
 domBus.runChunked(candidates, function (el) {
-if (!state.active || state.destroyed || isPaused()) return;
+if (_dead() || isPaused()) return;
 _dObs();
 try { _trEl(el, visitedSet, null, null); floatClean.set(el, domMutSeq); } catch (e) {}
 _rObs();
@@ -2564,7 +2584,7 @@ return;
 _dObs();
 try {
 for (var cIdx = 0; cIdx < candidates.length; cIdx++) {
-if (!state.active || state.destroyed) break;
+if (_dead()) break;
 _trEl(candidates[cIdx], visitedSet, null, null);
 floatClean.set(candidates[cIdx], domMutSeq);
 }
@@ -2618,7 +2638,7 @@ stack.push([child, depth + 1]);
 return false;
 }
 function _rhts(target, preBound) {
-if (!state.active || state.destroyed || isPaused() || !target || target.nodeType !== 1 || target.isConnected === false || exemptElements.has(target)) return;
+if (_dead() || isPaused() || !target || target.nodeType !== 1 || target.isConnected === false || exemptElements.has(target)) return;
 if (_idpw(target) || isWorkbenchOrRoot(target, doc)) return;
 if (state.mode !== 'off' && hoverClean.get(target) === domMutSeq) return;
 var now = nowFn(), targetCtx = preBound || getHoverBoundary(target, now);
@@ -2634,7 +2654,7 @@ var visitedSet = new WeakSet();
 _dObs();
 try {
 if (needTarget) _trEl(target, visitedSet, targetCtx, null);
-if (needParent && state.active && !state.destroyed) _trEl(parent, visitedSet, parentCtx, null);
+if (needParent && !_dead()) _trEl(parent, visitedSet, parentCtx, null);
 } catch (err) {}
 _rObs();
 if (state.mode !== 'off') hoverClean.set(target, domMutSeq);
@@ -2643,7 +2663,7 @@ function takeMissedRecords(obs, activeFlag) {
 if (obs && activeFlag) { try { if (isFn(obs.takeRecords)) { var r = obs.takeRecords(); if (r && r.length > 0) _mwp = true; } } catch (e) {} }
 }
 function _eHib(markMissed) {
-if (!state.active || state.destroyed) return;
+if (_dead()) return;
 if (canContinuePendingFlush() && _pns.length > 0) {
 if (markMissed) _mwp = _hd = true;
 if (state.mode !== 'auto' || nowFn() - bootAt > _L2W) {
@@ -2673,7 +2693,7 @@ else _dDrt();
 }
 }
 function _wHib() {
-if (!state.active || state.destroyed || isPaused()) return;
+if (_dead() || isPaused()) return;
 hibernating = false;
 var hadProbe = _dpa;
 takeMissedRecords(dirtyObserver, _dpa);
@@ -2717,7 +2737,7 @@ hoverCardTimer = setTimeoutFn(function () {
 hoverCardTimer = null;
 var list = _phcn.slice(), scheduled = false;
 _phcn.length = 0;
-if (!state.active || state.destroyed || isPaused()) return;
+if (_dead() || isPaused()) return;
 for (var i = 0; i < list.length; i++) if (list[i] && list[i].isConnected !== false) { _enqn(list[i]); scheduled = true; }
 if (scheduled) _sf();
 }, 120);
@@ -2758,7 +2778,7 @@ function _fea(el, oa) {
 if (!el || el.nodeType !== 1 || exemptElements.has(el) || !isFn(el.setAttribute) || hasAttr(el, 'data-uri')) return 0;
 var w = 0;
 for (var i = 0; i < FAST_ATTRS.length; i++) {
-if (!state.active || state.destroyed || exemptElements.has(el)) break;
+if (_dead() || exemptElements.has(el)) break;
 var a = FAST_ATTRS[i];
 if (oa && a !== oa) continue;
 if (!hasAttr(el, a) || _iae(el, a)) continue;
@@ -2768,7 +2788,7 @@ if (sn) {
 if (inOffRetryPass) {
 if (state.mode === 'off' && v !== sn.orig && !isExternalConflictText(v, sn.expected, el)) { dropAttrSnapshotEntry(el, a); clearAttrConflictState(el, a); sn = null; }
 } else if (checkSingleAttrConflict(el, a)) {
-if (!state.active || state.destroyed || exemptElements.has(el)) break;
+if (_dead() || exemptElements.has(el)) break;
 continue;
 }
 }
@@ -2845,7 +2865,7 @@ return hd;
 }
 var domBusInst = getHostDomBus();
 var onDomMutations = _onDomMut = function (mutations) {
-if (!observing || !state.active || state.destroyed) return;
+if (!observing || _dead()) return;
 var mNow = nowFn(), inLayer2b = state.mode === 'auto' && mNow - bootAt <= _L2W, pausedNow = isPaused();
 if (pausedNow) {
 if (!hibernating) _eHib(true);
@@ -2891,7 +2911,7 @@ sidebarNodes.push(sn);
 }
 }
 for (var i = 0; i < mutations.length; i++) {
-if (!state.active || state.destroyed) return;
+if (_dead()) return;
 var mutation = mutations[i];
 if (mutation.type === 'childList') {
 var targetEl = mutation.target;
@@ -2919,7 +2939,7 @@ continue;
 if (!pausedNow && !targetBound.blocked && checkChildListConflict(targetEl)) {
 continue;
 }
-if (!state.active || state.destroyed) return;
+if (_dead()) return;
 if (!added || added.length === 0) continue;
 for (var j = 0; j < added.length; j++) {
 var addedNode = added[j];
@@ -2931,6 +2951,10 @@ var addedTag = tagOf(addedNode);
 if (addedTag === 'INPUT' || addedTag === 'TEXTAREA') {
 if (!pausedNow && targetBound.state !== -1 && targetBound.state !== 3 && (!targetBound.blocked || (targetBound.state === 1 && hasMatchingAncestor(targetEl, isAgentInputBoxSelf, 16))) && !exemptElements.has(addedNode)) { realMut = true; _fc.push(addedNode); }
 continue;
+}
+if (state.mode === 'auto' && (getAttr(addedNode, 'data-testid') === 'auto-locale-butter-bar' || (!targetBound.canDescendConv && isFn(addedNode.querySelector) && addedNode.querySelector('[data-testid="auto-locale-butter-bar"]')))) {
+yieldAndRollback('external-ui-zh', 'native-host-i18n');
+return;
 }
 if (exemptElements.has(addedNode) || isChatProseSelf(addedNode) || _idi(addedNode) || isFocusGuard(addedNode)) continue;
 if (_ihcp(addedNode)) {
@@ -3003,7 +3027,7 @@ realMut = true;
 if (inLayer2b && _iedm(target)) return;
 if (pausedNow) continue;
 if (checkNodeConflict(target)) continue;
-if (!state.active || state.destroyed) return;
+if (_dead()) return;
 _fc.push(target);
 } else if (mutation.type === 'attributes' && mutation.target) {
 var at = mutation.target, an = mutation.attributeName;
@@ -3014,7 +3038,7 @@ if (aSnap && aSnap.expected === getAttr(at, an)) continue;
 realMut = true;
 if (pausedNow || isChatProseSelf(at)) continue;
 if (checkAttrConflict(at, an)) continue;
-if (!state.active || state.destroyed) return;
+if (_dead()) return;
 var atTag = tagOf(at);
 if (atTag === 'INPUT' || atTag === 'TEXTAREA') {
 var pCtx = at.parentElement ? _gcb(at.parentElement) : null;
@@ -3044,11 +3068,11 @@ var immediateVisited = new WeakSet();
 _dObs();
 try {
 for (var fi = 0; fi < _ifn.length; fi++) {
-if (!state.active || state.destroyed) break;
+if (_dead()) break;
 _trEl(_ifn[fi], immediateVisited, null, null);
 }
 for (var si = 0; si < sidebarNodes.length; si++) {
-if (!state.active || state.destroyed) break;
+if (_dead()) break;
 _ssc(sidebarNodes[si]);
 }
 } catch (e) {}
@@ -3082,7 +3106,7 @@ observer = new MutationObserverClass(onDomMutations);
 }
 if (isFn(doc.addEventListener) && !cvRevealHandler) {
 cvRevealHandler = function (e) {
-if (!state.active || state.destroyed || !e || e.skipped) return;
+if (_dead() || !e || e.skipped) return;
 var t = e.target;
 if (!t || t.nodeType !== 1 || t.isConnected === false || exemptElements.has(t)) return;
 if (isChatProseSelf(t) || _idi(t)) return;
@@ -3114,30 +3138,39 @@ _eHib(false);
 hibernating = true;
 _mwp = true;
 }
-if (!state.active || state.destroyed) return;
+if (_dead()) return;
 if (observer && (!isPaused() || (state.mode === 'auto' && nowFn() - bootAt <= _L2W))) {
 _rObs();
 }
-var onWinBlurMuts = function (muts) {
-if (!state.active || state.destroyed) return;
-var sawPauseAttr = false;
-for (var wi = 0; wi < muts.length; wi++) {
-var attrName = muts[wi].attributeName;
-if (muts[wi].type === 'attributes' && (!attrName || attrName === 'data-ag-cs-win-blur' || attrName === 'data-ag-pp-open')) { sawPauseAttr = true; break; }
-}
-if (!sawPauseAttr) return;
-if (isPaused()) _eHib();
-else if (hibernating || !observing) _wHib();
-};
 if (doc.documentElement) {
+function watchRootAttrs(id, attrs, onChange) {
+function handler(muts) {
+if (_dead()) return;
+for (var i = 0; i < muts.length; i++) {
+var m = muts[i];
+if (m.type === 'attributes' && (!m.target || m.target === doc.documentElement) && (!m.attributeName || attrs.indexOf(m.attributeName) !== -1)) return onChange();
+}
+}
 if (domBusInst && isFn(domBusInst.subscribe)) {
-winBlurObserver = { disconnect: domBusInst.subscribe('host-i18n-blur', onWinBlurMuts, { doc: doc, win: win, priority: 'high', observeOptions: { childList: false, subtree: false, attributes: true, attributeFilter: ['data-ag-cs-win-blur', 'data-ag-pp-open'] } }) };
+rootUnsubs.push(domBusInst.subscribe(id, handler, { doc: doc, win: win, priority: 'high', observeOptions: { childList: false, subtree: false, attributes: true, attributeFilter: attrs } }));
 } else if (MutationObserverClass) {
 try {
-winBlurObserver = new MutationObserverClass(onWinBlurMuts);
-winBlurObserver.observe(doc.documentElement, { attributes: true, attributeFilter: ['data-ag-cs-win-blur', 'data-ag-pp-open'] });
-} catch (e) { winBlurObserver = null; }
+var mo = new MutationObserverClass(handler);
+mo.observe(doc.documentElement, { attributes: true, attributeFilter: attrs });
+rootUnsubs.push(function () { mo.disconnect(); });
+} catch (e) {}
 }
+}
+if (state.mode === 'auto') {
+watchRootAttrs('host-i18n-lang', ['lang', 'data-ag-prism-lang-owned'], function () {
+var langCheck = detectLayer1External(win, doc, ownedLang);
+if (langCheck.provider === 'native-host-i18n') yieldAndRollback('external-ui-zh', langCheck.provider);
+});
+}
+watchRootAttrs('host-i18n-blur', ['data-ag-cs-win-blur', 'data-ag-pp-open'], function () {
+if (isPaused()) _eHib();
+else if (hibernating || !observing) _wHib();
+});
 }
 // Layer 2b delayed-plugin check within 1200ms window (auto mode only)
 if (state.mode === 'auto') {
@@ -3145,9 +3178,9 @@ var checkDelays = [450, 1150];
 for (var d = 0; d < checkDelays.length; d++) {
 (function (delayMs) {
 var tid = setTimeoutFn(function () {
-if (!state.active || state.destroyed || state.mode !== 'auto') return;
+if (_dead() || state.mode !== 'auto') return;
 if (nowFn() - bootAt > _L2W + 100) return;
-var l1 = detectLayer1External(win, doc);
+var l1 = detectLayer1External(win, doc, ownedLang);
 if (l1.hit) {
 yieldAndRollback('external-ui-zh', l1.provider);
 return;
@@ -3195,7 +3228,7 @@ return false;
 }
 var noopAdd = function () {};
 hoverHandler = function (e) {
-if (!state.active || state.destroyed) return;
+if (_dead()) return;
 var evType = e && e.type, isClick = evType === 'click';
 if (isClick && state.mode === 'off') return;
 if (isPaused()) { if (!hibernating) _eHib(); return; }
@@ -3246,8 +3279,8 @@ if (!isClick && !ranImmediate && hoverRafId === null) _rhts(target, hoverBound);
 var doFull = _pffs, doSidebar = _psrs, doConvView = _pcvr;
 _pffs = _psrs = _pcvr = false;
 _sfc(doFull, target);
-if (doSidebar && state.active && !state.destroyed && !isPaused()) { _dObs(); try { _ssc(); } catch (err) {} _rObs(); }
-if (doConvView && state.active && !state.destroyed && !isPaused() && isFn(doc.querySelectorAll)) {
+if (doSidebar && !_dead() && !isPaused()) { _dObs(); try { _ssc(); } catch (err) {} _rObs(); }
+if (doConvView && !_dead() && !isPaused() && isFn(doc.querySelectorAll)) {
 var convViews = doc.querySelectorAll('[data-testid="conversation-view"]');
 for (var ci = 0; ci < convViews.length; ci++) _enqn(convViews[ci]);
 if (convViews.length > 0) _sf();
@@ -3258,7 +3291,7 @@ if (isFn(doc.addEventListener)) {
 doc.addEventListener('pointerenter', hoverHandler, { capture: true, passive: true });
 doc.addEventListener('contextmenu', hoverHandler, { capture: true, passive: true });
 doc.addEventListener('click', hoverHandler, { capture: true, passive: true });
-visibilityHandler = function () { if (!state.active || state.destroyed) return; if (isPaused()) _eHib(); else _wHib(); };
+visibilityHandler = function () { if (_dead()) return; if (isPaused()) _eHib(); else _wHib(); };
 doc.addEventListener('visibilitychange', visibilityHandler);
 }
 if (win && isFn(win.addEventListener)) {
@@ -3277,7 +3310,6 @@ win.addEventListener('focus', focusHandler);
 function boot(targetMode) {
 mode = targetMode === 'on' || targetMode === 'off' ? targetMode : 'auto';
 state.mode = mode;
-if (locale === 'tr' && doc && doc.documentElement) { try { doc.documentElement.setAttribute('lang', 'tr'); } catch (e) {} }
 selectEngineForMode(mode);
 state.destroyed = false;
 state.yielded = false;
@@ -3295,8 +3327,21 @@ _pcvr = false;
 inOffRetryPass = false;
 _den.clear();
 _gcr.length = 0;
+var extCheck = mode === 'auto' && detectExternalLocalization(win, doc, { locale: locale });
+if (extCheck && extCheck.detected) {
+state.active = false; state.status = 'yielded'; state.reason = extCheck.reason || 'external-ui-zh';
+state.detectedProvider = extCheck.provider || 'generic-external'; state.yielded = true; setRootStatusAttr('yielded');
+return;
+}
+if (locale === 'tr' && doc && doc.documentElement) {
+try {
+initialHtmlLang = getAttr(doc.documentElement, 'lang');
+doc.documentElement.setAttribute('lang', 'tr');
+ownedLang = 'tr';
+} catch (e) {}
+}
 if (mode === 'off') {
-var l1Pre = detectLayer1External(win, doc);
+var l1Pre = detectLayer1External(win, doc, ownedLang);
 if (l1Pre.hit) state.detectedProvider = l1Pre.provider || null;
 _at1s();
 state.active = true;
@@ -3305,7 +3350,7 @@ setRootStatusAttr('off-enforced');
 if (doc) {
 if (doc.readyState === 'loading' && isFn(doc.addEventListener)) {
 domReadyHandler = function () {
-if (!state.active || state.destroyed || state.mode !== 'off') return;
+if (_dead() || state.mode !== 'off') return;
 _alo();
 };
 doc.addEventListener('DOMContentLoaded', domReadyHandler, { once: true });
@@ -3315,23 +3360,15 @@ _alo();
 }
 return;
 }
-if (mode === 'auto') {
-var extCheck = detectExternalLocalization(win, doc, { locale: locale });
-if (extCheck.detected) {
-state.active = false; state.status = 'yielded'; state.reason = extCheck.reason || 'external-ui-zh';
-state.detectedProvider = extCheck.provider || 'generic-external'; state.yielded = true; setRootStatusAttr('yielded');
-return;
-}
-}
 state.active = true;
 state.status = 'active';
 setRootStatusAttr('active');
 if (doc) {
 if (doc.readyState === 'loading' && isFn(doc.addEventListener)) {
 domReadyHandler = function () {
-if (!state.active || state.destroyed) return;
+if (_dead()) return;
 if (state.mode === 'auto') {
-var recheck = detectExternalLocalization(win, doc, { locale: locale });
+var recheck = detectExternalLocalization(win, doc, { locale: locale, ownedLang: ownedLang });
 if (recheck.detected) {
 yieldAndRollback(recheck.reason || 'external-ui-zh', recheck.provider);
 return;
@@ -3358,9 +3395,6 @@ restoredCount: isOffMode ? modUnits : 0, blockedCount: isOffMode ? _blkT.countAc
 },
 destroy: function () {
 teardownRuntime('off', 'destroyed', false, null, true);
-if (locale === 'tr' && doc && doc.documentElement && getAttr(doc.documentElement, 'lang') === 'tr') {
-try { if (initialHtmlLang === null) doc.documentElement.removeAttribute('lang'); else doc.documentElement.setAttribute('lang', initialHtmlLang); } catch (e) {}
-}
 },
 setMode: function (nextMode, forceReboot) {
 var norm = nextMode === 'on' || nextMode === 'off' ? nextMode : 'auto';
@@ -3378,7 +3412,7 @@ boot(norm);
 return instance.getStatus();
 },
 scan: function () {
-if (state.active && !state.destroyed) {
+if (!_dead()) {
 if (!isPaused() && hibernating) {
 _wHib();
 } else if (!isPaused()) {
